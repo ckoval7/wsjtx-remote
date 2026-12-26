@@ -44,6 +44,7 @@ async def main():
         assert not f.en and not await pg.is_visible("#card")
         await pg.click("#unhunt")
         await nap(0.5)
+        assert not await pg.is_visible("#card")
 
         # By callsign, for a station that isn't on the list.
         await pg.fill("#hunt-call", "3y0j")

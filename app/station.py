@@ -520,7 +520,8 @@ class Station:
         self.changed.set()
         if unanswered:
             await self.stop_tx()
-            self.stage = ""
+        if self.stage == "calling" and self.status.get("dx_call") == call and not self.busy():
+            self.stage = ""  # or its contact card would come back
         return f"No longer after {call}"
 
     def end_hunt(self, why):
