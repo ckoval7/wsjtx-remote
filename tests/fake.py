@@ -33,6 +33,8 @@ class Fake:
         s.logwin = False
         s.accepted = 0
         s.mute = False
+        s.watchdog = False
+        s.now = None  # set it to keep the periods still, so a test can't straddle two
         s.prog = 0
         s.next = ""
         s.logdx = ""
@@ -58,7 +60,7 @@ class Fake:
             + t("K3CPK")
             + t("FM19")
             + t("")
-            + b"\0"
+            + struct.pack(">?", s.watchdog)
             + t("")
             + b"\0\0"
             + struct.pack(">II", 50, 15)
@@ -67,7 +69,7 @@ class Fake:
         )
 
     def dec(s, m, snr=-5, ago=15, at=900):
-        ms = int(((time.time() // 15 * 15 - ago) % 86400) * 1000)
+        ms = int((((s.now or time.time()) // 15 * 15 - ago) % 86400) * 1000)
         s.raw(2, b"\1" + struct.pack(">IidI", ms, snr, 0.3, at) + t("~") + t(m) + b"\0\0")
 
     def rx(s):

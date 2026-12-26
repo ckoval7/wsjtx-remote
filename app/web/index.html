@@ -58,14 +58,26 @@
     </section>
     <section id="card" hidden>
       <h2 id="card-title"></h2>
+      <button id="keep-after" hidden>Pounce</button>
       <p id="where"></p>
-      <div id="lines"><ul id="qso"></ul><p id="notice"></p></div>
+      <div id="lines"><ul id="qso" class="lines"></ul><p id="notice"></p></div>
+    </section>
+    <section id="hunt" hidden>
+      <div><h2 id="hunt-title"></h2><button id="unhunt">Give up</button></div>
+      <p id="hunt-where"></p>
+      <p id="hunt-status" role="status"></p>
+      <ul id="hunt-lines" class="lines"></ul>
     </section>
     <section id="me-section" hidden><h2>Calling you</h2><ul id="me" class="stations"></ul></section>
     <section><div id="cqs-head"><h2>CQ or RR73 <small id="hint"></small></h2>
       <button id="show-worked" hidden></button></div>
       <p id="log-problem"></p><ul id="cqs" class="stations"></ul>
-      <p id="nobody">Nobody right now</p></section>
+      <p id="nobody">Nobody right now</p>
+      <form id="hunt-form">
+        <input id="hunt-call" aria-label="Callsign to pounce on" placeholder="Callsign not listed?" maxlength="12"
+          autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" required>
+        <button>Pounce</button>
+      </form></section>
     <section id="logged-section" hidden><h2>Logged</h2><ul id="logged"></ul></section>
     <section id="app-setup">
       <button id="install-app" hidden>Install app</button>

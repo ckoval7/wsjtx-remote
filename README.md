@@ -19,6 +19,13 @@ You need Windows and WSJT-X (tested with 3.3.0 beta 14). Download `WSJT-X-Remote
 
 The exe keeps its log, paired phones and HTTPS certificate in `%LOCALAPPDATA%\WSJT-X Remote`.
 
+## Pounce on a hard-to-get station
+
+Tap **Pounce** beside a station, or type its callsign. The page then follows that station's contacts and
+calls it as soon as it sends CQ, 73, RR73 or RRR. While it works someone else, your transmitter stays off.
+It keeps trying until you work the station, give up, press Stop Tx or change band. It only calls while a
+phone is connected, and it ends after ten minutes without one.
+
 ## With GridTracker
 
 Both can run at once, with no settings to change. WSJT-X can only report to one program on a port, so

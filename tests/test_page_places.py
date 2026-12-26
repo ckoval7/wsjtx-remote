@@ -48,7 +48,7 @@ async def main():
         await nap(1.5)
         await pg.screenshot(path=fake.OUT + "/q1.png")
         rows = await pg.evaluate(
-            "[...document.querySelectorAll('.stations button')].map(b=>[b.innerText,b.offsetHeight,b.querySelector('.place').scrollWidth<=b.querySelector('.place').clientWidth])"
+            "[...document.querySelectorAll('.stations button:not(.pounce)')].map(b=>[b.innerText,b.offsetHeight,b.querySelector('.place').scrollWidth<=b.querySelector('.place').clientWidth])"
         )
         for x in rows:
             print(x)

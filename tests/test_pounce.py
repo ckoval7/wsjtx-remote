@@ -1,0 +1,274 @@
+"""Following a hard-to-get station, and calling it as soon as it is free."""
+import asyncio
+import time
+import traceback
+
+import fake
+import station
+import rig as rigs
+from rig import S
+
+ME, DX = "K3CPK", "3Y0J"
+
+
+async def rig():
+    f, st = await rigs.rig()
+    f.now = time.time()
+    return f, st
+
+
+async def hunting():
+    f, st = await rig()
+    print(await st.act("hunt", " 3y0j "))
+    assert st.hunt.call == DX and not f.got
+    return f, st
+
+
+def replies(f):
+    return f.got.count(4)
+
+
+async def sent(f, message):
+    f.tx, f.msg = True, message
+    f.status()
+    await S(0.1)
+    f.tx = False
+    f.status()
+    await S(0.1)
+
+
+async def calling(f, st):
+    f.dec(f"CQ {DX} JD15")
+    await S(0.8)
+    assert f.dx == DX and f.en and st.hunt.calling and st.phone_started_tx
+
+
+async def each_sign_off():
+    """It is called on any sign-off, and left alone while it works someone."""
+    for ending in ("RR73", "RRR", "73"):
+        f, st = await hunting()
+        f.dec(f"W1AW {DX} -10")
+        await S(1)
+        assert replies(f) == 0 and st.snapshot()["hunt"]["working"] == "W1AW"
+        f.dec(f"W1AW {DX} {ending}", ago=0)
+        await S(1.6)
+        assert f.dx == DX and f.en and st.hunt.calling and st.alert["kind"] == "pounce", ending
+
+
+async def holds_off():
+    """Someone else gets the answer: stop, wait, and call again."""
+    f, st = await hunting()
+    await calling(f, st)
+    assert replies(f) == 1
+    f.dec(f"CQ {DX} JD15")
+    await S(0.6)
+    assert replies(f) == 1, "called a station it was calling already"
+    f.dec(f"W1AW {DX} -10", ago=0)
+    await S(1.6)
+    assert not f.en and not st.hunt.calling and st.hunt.call == DX
+    await S(2)
+    assert st.hunt and not f.en, "took its own halt for one on the PC"
+    f.dec(f"W1AW {DX} RR73", ago=-15)
+    await S(1)
+    assert f.en and st.hunt.calling and replies(f) == 2
+
+
+async def several_at_once():
+    """A station that sends several signals can sign off with one and work another."""
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"W9US {DX} -10", ago=0)
+    f.dec(f"W1AW {DX} RR73", ago=0)
+    await S(1.5)
+    assert f.en and st.hunt.calling and 8 not in f.got
+
+
+async def answers_late():
+    """It answers after we have stopped calling."""
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"W1AW {DX} -10", ago=0)
+    await S(1.6)
+    assert not f.en
+    f.dec(f"{ME} {DX} -15", ago=-15)
+    await S(1.5)
+    assert f.en and st.stage == "answered" and st.alert["kind"] == "answered"
+    f.dec(f"W1AW {DX} RR73", ago=-15)
+    f.dec(f"W9US {DX} -10", ago=-30)
+    await S(1.2)
+    assert f.en and st.stage == "answered", "dropped a contact under way"
+    await sent(f, f"{DX} {ME} RR73")
+    assert st.hunt is None
+    f.en = False
+    f.status()
+    n = replies(f)
+    f.dec(f"CQ {DX} JD15", ago=-45)
+    await S(1)
+    assert replies(f) == n and not f.en, "called a station it had worked"
+
+
+async def answers_us():
+    """WSJT-X carries on by itself. The odd period here must not restart the contact."""
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"{ME} {DX} -15", ago=0)
+    await S(0.8)
+    assert f.en and st.stage == "answered" and replies(f) == 1 and 8 not in f.got
+
+
+async def moved_period():
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"CQ {DX} JD15", ago=0)
+    await S(0.6)
+    assert replies(f) == 2 and f.en
+
+
+async def stop():
+    f, st = await hunting()
+    await calling(f, st)
+    await st.act("halt", "")
+    f.dec(f"CQ {DX} JD15", ago=-15)
+    await S(1)
+    assert st.hunt is None and not f.en and replies(f) == 1
+
+
+async def stop_while_pouncing():
+    f, st = await hunting()
+    f.slow = 0.5
+    f.dec(f"W1AW {DX} RRR")
+    await S(1.2)  # now pressing Enable Tx
+    await st.act("halt", "")
+    await S(2)
+    assert st.hunt is None and not f.en and not st.busy()
+
+
+async def stop_on_pc():
+    f, st = await hunting()
+    await calling(f, st)
+    f.en = False
+    f.status()
+    await S(2.2)
+    assert st.hunt is None and st.alert["kind"] == "hunt_over"
+
+
+async def watchdog():
+    f, st = await hunting()
+    await calling(f, st)
+    f.en, f.watchdog = False, True
+    f.status()
+    await S(2.2)
+    assert st.hunt and not st.hunt.calling
+    f.watchdog = False
+    f.dec(f"CQ {DX} JD15", ago=-15)
+    await S(0.8)
+    assert f.en
+
+
+async def no_phone():
+    f, st = await hunting()
+    st.phone_left()
+    f.dec(f"CQ {DX} JD15")
+    await S(1)
+    assert st.hunt and not f.en and replies(f) == 0
+    st.phone_joined()
+    f.dec(f"CQ {DX} JD15", ago=-15)
+    await S(0.8)
+    assert f.en
+    st.ABANDONED_AFTER, st.HUNT_STAYS = 0.5, 3
+    st.tasks.append(asyncio.create_task(st.watch()))
+    st.phone_left()
+    await S(2.1)
+    assert not f.en and st.hunt and not st.hunt.calling
+    await S(2.5)
+    assert st.hunt is None
+
+
+async def faded():
+    f, st = await hunting()
+    await calling(f, st)
+    st.hunt.heard_at -= 130
+    await S(0.5)
+    assert not f.en and st.hunt
+
+
+async def in_a_contact():
+    """A contact with someone else is finished first."""
+    f, st = await rig()
+    f.dec("CQ KB8U EN71")
+    await S(0.1)
+    await st.act("answer", "KB8U")
+    f.dec(f"{ME} KB8U +01")
+    await S(0.1)
+    await st.act("hunt", DX)
+    f.dec(f"W1AW {DX} RRR")
+    await S(0.6)
+    assert f.dx == "KB8U" and st.next_call == DX and f.en
+    f.en = False
+    f.status()
+    await S(2.2)
+    assert f.dx == DX and f.en
+
+
+async def while_calling_cq():
+    f, st = await hunting()
+    await calling(f, st)
+    await st.act("halt", "")
+    await st.act("hunt", DX)
+    await S(0.6)
+    await st.act("halt", "")
+    await st.act("cq", "")
+    await st.act("hunt", "VP8LP")
+    f.dx = "VP8LP"  # as WSJT-X may still name it
+    f.status()
+    f.dec("W1AW VP8LP -10")
+    await S(1.2)
+    assert f.en, "stopped a CQ because of the station it is after"
+    n = replies(f)
+    f.dec("W1AW VP8LP RR73", ago=-15)
+    await S(0.8)
+    assert replies(f) == n + 1 and f.en
+
+
+async def give_up():
+    f, st = await hunting()
+    await calling(f, st)
+    print(await st.act("unhunt", ""))
+    assert st.hunt is None and not f.en
+    for bad in ("", "HELLO", ME):
+        try:
+            await st.act("hunt", bad)
+            raise AssertionError(bad)
+        except station.Refused:
+            pass
+    f.dec(f"CQ {DX} JD15")
+    await S(0.1)
+    await st.act("hunt", DX)  # already on the list, so it is called at once
+    await S(0.8)
+    assert f.en
+    await st.act("hunt", "VP8LP")
+    assert st.hunt.call == "VP8LP" and not f.en
+
+
+async def band_change():
+    f, st = await hunting()
+    f.press_band("20m")
+    await S(0.2)
+    assert st.hunt is None and "band" in st.alert["text"]
+
+
+TESTS = (each_sign_off, holds_off, several_at_once, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
+         stop_on_pc, watchdog, no_phone, faded, in_a_contact, while_calling_cq, give_up, band_change)
+
+
+async def main():
+    results = await asyncio.gather(*(test() for test in TESTS), return_exceptions=True)
+    for test, problem in zip(TESTS, results):
+        if problem:
+            print("FAILED", test.__name__)
+            traceback.print_exception(problem)
+    assert not any(results), "POUNCE FAILED"
+    print("POUNCE OK")
+
+
+asyncio.run(main())

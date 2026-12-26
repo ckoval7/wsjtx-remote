@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
@@ -72,7 +73,7 @@ class Pairing:
 
 STATION = web.AppKey("station", Station)
 PAIRING = web.AppKey("pairing", Pairing)
-PHONES = web.AppKey("phones", set)
+PHONES = web.AppKey("phones", dict)
 WATCHERS = web.AppKey("watchers", set)  # phones showing the waterfall
 HTTPS_FOLDER = web.AppKey("https_folder", object)
 
@@ -133,7 +134,8 @@ async def phone(request):
     """The live connection to one phone."""
     if not same_origin(request):
         raise web.HTTPForbidden()
-    socket_ = web.WebSocketResponse(heartbeat=10, max_msg_size=4096, timeout=1)
+    # Ends a connection that has been silent for 15 s and then leaves a ping unanswered for 7.5 s.
+    socket_ = web.WebSocketResponse(heartbeat=15, max_msg_size=4096, timeout=1, compress=False)
     await socket_.prepare(request)
     if not any(request.app[PAIRING].knows(request.cookies.get(name))
                for name in (SECURE_COOKIE, COOKIE)):
@@ -142,8 +144,10 @@ async def phone(request):
     station = request.app[STATION]
     phones = request.app[PHONES]
     actions = set()
-    phones.add(socket_)
+    phones[socket_] = request.transport
     station.phone_joined()
+    started = time.monotonic()
+    log.info("Phone %s connected (%d now)", request.remote, len(phones))
     try:
         await socket_.send_json(station.snapshot())
         async for message in socket_:
@@ -152,23 +156,43 @@ async def phone(request):
                 if message.data == "waterfall on":
                     await socket_.send_bytes(station.waterfall.history())
                     request.app[WATCHERS].add(socket_)
+            elif message.type == WSMsgType.TEXT and message.data.startswith("back "):
+                log.info("Phone %s is back. It says: %r", request.remote, message.data[5:200])
             elif message.type == WSMsgType.TEXT:
                 # Runs alongside this loop, so Stop is read even during a slow action.
                 task = asyncio.create_task(act(station, socket_, message.data))
                 actions.add(task)
                 task.add_done_callback(actions.discard)
+    except ConnectionError:
+        pass  # it left during the first messages
     finally:
-        phones.discard(socket_)
+        phones.pop(socket_, None)
         request.app[WATCHERS].discard(socket_)
         station.phone_left()
+        log.info("Phone %s disconnected after %d s: %s", request.remote,
+                 time.monotonic() - started, why_closed(socket_))
     return socket_
+
+
+def why_closed(socket_):
+    """Say in words why a phone's connection ended."""
+    problem = socket_.exception()
+    if isinstance(problem, asyncio.TimeoutError):
+        return "it stopped answering"
+    if isinstance(problem, ConnectionError):
+        return "the network connection broke"
+    if problem:
+        return f"{type(problem).__name__} {problem}".strip()
+    return {1000: "closed by the phone", 1001: "the page was closed or reloaded", 4000: "the helper stopped",
+            None: "the network connection broke", 1006: "the network connection broke",
+            }.get(socket_.close_code, f"code {socket_.close_code}")
 
 
 async def act(station, socket_, text):
     try:
         request = json.loads(text)
         name, argument = request["action"], request.get("argument", "")
-        if name not in ("halt", "answer", "cq", "band", "tx", "rx", "clear", "hold"):
+        if name not in ("halt", "answer", "cq", "band", "tx", "rx", "clear", "hold", "hunt", "unhunt"):
             raise ValueError
         if not isinstance(argument, str):
             raise ValueError
@@ -180,9 +204,9 @@ async def act(station, socket_, text):
     except (ValueError, KeyError, TypeError, AttributeError):
         return
     try:
-        result = {"type": "result", "ok": True, "text": await station.act(name, argument)}
+        result = {"type": "result", "action": name, "ok": True, "text": await station.act(name, argument)}
     except Refused as error:
-        result = {"type": "result", "ok": False, "text": str(error)}
+        result = {"type": "result", "action": name, "ok": False, "text": str(error)}
     log.info("%s %s: %s", name, argument, result["text"])
     try:
         await socket_.send_json(result)
@@ -190,8 +214,24 @@ async def act(station, socket_, text):
         pass  # the phone left before the answer
 
 
+async def keep_running(work, *args):
+    """Run a job that never ends, and start it again if a fault stops it.
+
+    Otherwise the phone would stay connected but show old news from then on.
+    """
+    while True:
+        try:
+            await work(*args)
+        except Exception:
+            log.exception("%s failed, so starting it again", work.__name__)
+        await asyncio.sleep(1)
+
+
 async def broadcast(app):
-    """Send the state to every phone shortly after it changes."""
+    """Send the state to every phone shortly after it changes, and at least every 5 s.
+
+    The page takes a longer silence to mean the connection is dead.
+    """
     station = app[STATION]
     while True:
         try:
@@ -200,12 +240,18 @@ async def broadcast(app):
             pass  # refresh anyway, so stations that stopped calling drop off
         await asyncio.sleep(0.15)  # decodes arrive in bursts
         station.changed.clear()
-        state = station.snapshot()
-        for socket_ in list(app[PHONES]):
-            try:
-                await asyncio.wait_for(socket_.send_json(state), 2)
-            except (ConnectionError, asyncio.TimeoutError):
-                app[PHONES].discard(socket_)
+        state = json.dumps(station.snapshot())
+        await asyncio.gather(*(send_state(*phone, state) for phone in list(app[PHONES].items())))
+
+
+async def send_state(socket_, transport, state):
+    try:
+        await asyncio.wait_for(socket_.send_str(state), 3)
+    except asyncio.TimeoutError:
+        log.info("A phone isn't taking updates, so dropping its connection. It will connect again")
+        transport.abort()
+    except ConnectionError:
+        pass  # phone() sees it too, and tidies up
 
 
 async def show_waterfall(app, rows):
@@ -215,7 +261,9 @@ async def show_waterfall(app, rows):
         for socket_ in list(app[WATCHERS]):
             try:
                 await asyncio.wait_for(socket_.send_bytes(row), 1)
-            except (ConnectionError, asyncio.TimeoutError):
+            except asyncio.TimeoutError:
+                pass  # slow for now; it misses nothing but time
+            except ConnectionError:
                 app[WATCHERS].discard(socket_)
 
 
@@ -264,7 +312,7 @@ def make_app(sock, make_screen, token_file):
     async def lifetime(app):
         station = app[STATION] = Station(sock, make_screen)
         app[PAIRING] = Pairing(token_file)
-        app[PHONES] = set()
+        app[PHONES] = {}  # each phone's websocket and the transport under it
         app[WATCHERS] = set()
         rows = asyncio.Queue()
         listener = start_listening(station, rows)
@@ -272,15 +320,14 @@ def make_app(sock, make_screen, token_file):
         loop = asyncio.get_running_loop()
 
         def on_datagram(data, addr):
-            others.pass_on(data, addr)
-            loop.call_soon_threadsafe(station.on_datagram, data, addr)
+            if others.pass_on(data, addr):
+                loop.call_soon_threadsafe(station.on_datagram, data, addr)
 
         threading.Thread(target=listen, args=(sock, on_datagram), daemon=True).start()
         threading.Thread(target=listen, args=(others.sock, others.pass_back), daemon=True).start()
-        tasks = [asyncio.create_task(work) for work in
-                 (broadcast(app), station.watch(), station.keep_list(), station.keep_going(),
-                  station.keep_worked(),
-                  station.accept_logs(), show_waterfall(app, rows))]
+        tasks = [asyncio.create_task(keep_running(work, *args)) for work, *args in
+                 ((broadcast, app), (station.watch,), (station.keep_list,), (station.keep_going,),
+                  (station.keep_worked,), (station.accept_logs,), (show_waterfall, app, rows))]
         yield
         listener.stop()
         if station.phone_started_tx:
@@ -394,7 +441,10 @@ def run(args, on_ready):
                 f" (UDP port {args.wsjtx_port}). Close that one first.")
     try:
         app = make_app(sock, Screen, folders.private() / "paired_phones.json")
-        asyncio.run(serve(app, args.port, on_ready))
+        # Not Windows' default loop: it stops accepting connections for good if a phone drops off
+        # the network at the moment it connects.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(serve(app, args.port, on_ready))
     except (KeyboardInterrupt, asyncio.CancelledError):
         log.info("Stopped")
     except OSError as error:

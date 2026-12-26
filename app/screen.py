@@ -23,6 +23,7 @@ class Screen:
     OFFSETS = {"tx": "TxFreqSpinBox", "rx": "RxFreqSpinBox"}
     HOLD = "cbHoldTxFreq"
     WANTED = {"autoButton", "txb6", HOLD, *BANDS.values(), *OFFSETS.values()}
+    deadline = float("inf")  # when whoever asked for a press stops waiting; set before each one
 
     def __init__(self):
         import uiautomation  # starts COM on this thread
@@ -63,6 +64,8 @@ class Screen:
                 self.find_controls()
             if name not in self.controls:
                 raise ScreenError(missing)
+            if time.monotonic() > self.deadline:
+                raise ScreenError("Windows on the PC took too long to answer")
             try:
                 return action(self.controls[name])
             except ScreenError:
