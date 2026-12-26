@@ -1,0 +1,115 @@
+name: Build
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools
+      - run: pip install -r app/requirements.txt -r tests/requirements.txt
+      - run: python tests/run.py
+
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r app/requirements.txt "pyinstaller==6.22.3"
+      - name: Check that GridTracker can share the port on Windows
+        run: python tests/test_relay.py
+      - run: pyinstaller --noconfirm wsjtx-remote.spec
+      - name: Check that the exe runs
+        run: ./tests/check-exe.ps1 "dist/WSJT-X Remote.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WSJT-X-Remote-unsigned
+          path: dist/WSJT-X Remote.exe
+          if-no-files-found: error
+
+  # Signs only main and version tags. docs/signing.md has the setup.
+  # The "signing" environment refuses other branches too. Actions are pinned here
+  # because they run beside the right to sign.
+  sign:
+    needs: [test, exe]
+    if: >-
+      github.repository == 'ckoval7/wsjtx-remote' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: windows-latest
+    environment: signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: WSJT-X-Remote-unsigned
+          path: dist
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\WSJT-X Remote.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: WSJT-X Remote
+          description-url: https://github.com/ckoval7/wsjtx-remote
+          # Use the Azure login above, and nothing else that may be on the machine.
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+      - name: Check the signature
+        run: |
+          $signature = Get-AuthenticodeSignature "dist/WSJT-X Remote.exe"
+          $signature | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($signature.Status -ne "Valid") { throw "Windows does not accept the signature" }
+          if (-not $signature.TimeStamperCertificate) { throw "The signature has no timestamp" }
+      - name: Check that the signed exe runs
+        run: ./tests/check-exe.ps1 "dist/WSJT-X Remote.exe"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: WSJT-X-Remote
+          path: dist/WSJT-X Remote.exe
+          if-no-files-found: error
+
+  # Scans the signed exe, the one people download. The link is on the run's summary page.
+  virustotal:
+    needs: sign
+    runs-on: ubuntu-latest
+    environment: signing
+    env:
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+    steps:
+      - uses: actions/download-artifact@v8
+        if: env.VT_API_KEY != ''
+        with:
+          name: WSJT-X-Remote
+      - uses: crazy-max/ghaction-virustotal@f1336121fcf007c1be06694d681d6ed959ed2ac4 # v5.1.0
+        if: env.VT_API_KEY != ''
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          files: WSJT-X Remote.exe
+          request_rate: 4
