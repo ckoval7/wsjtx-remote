@@ -23,12 +23,12 @@ class Screen:
     OFFSETS = {"tx": "TxFreqSpinBox", "rx": "RxFreqSpinBox"}
     HOLD = "cbHoldTxFreq"
     WANTED = {"autoButton", "txb6", HOLD, *BANDS.values(), *OFFSETS.values()}
+    deadline = float("inf")  # when whoever asked for a press stops waiting; set before each one
 
     def __init__(self):
         import uiautomation  # starts COM on this thread
         self.auto = uiautomation
         self.controls = {}
-        self.deadline = float("inf")  # when whoever asked for the press stops waiting
 
     def windows(self):
         """WSJT-X windows. Windows may list a dialog on its own or inside its owner."""
