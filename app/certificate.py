@@ -23,8 +23,10 @@ def server_context(folder, address):
         raise ValueError(f"{address} is not a home network address")
     folder.mkdir(exist_ok=True)
     authority, key = load_authority(folder)
-    # A fresh certificate each time follows the PC to a new address and never runs out.
-    write_private(folder / SERVER, make_server(authority, key, address))
+    # Keep the certificate while it fits: a phone that accepted it without trusting the
+    # authority would be warned again about a new one.
+    if not still_good(folder / SERVER, authority, address):
+        write_private(folder / SERVER, make_server(authority, key, address))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(folder / SERVER)
     return context
@@ -60,6 +62,22 @@ def make_authority(folder):
     write_private(folder / AUTHORITY_KEY, private_pem(key))
     (folder / AUTHORITY_CERTIFICATE).write_bytes(
         certificate.public_bytes(serialization.Encoding.PEM))
+
+
+def still_good(path, authority, address):
+    """Whether the server certificate at path fits this authority and address for a month yet."""
+    from cryptography import x509
+    from cryptography.exceptions import InvalidSignature
+
+    try:
+        server = x509.load_pem_x509_certificate(path.read_bytes())
+        server.verify_directly_issued_by(authority)
+        names = server.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except (OSError, ValueError, InvalidSignature, x509.ExtensionNotFound):
+        return False
+    month_ahead = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    return (ipaddress.ip_address(address) in names.get_values_for_type(x509.IPAddress)
+            and server.not_valid_after_utc > month_ahead)
 
 
 def make_server(authority, authority_key, address):
