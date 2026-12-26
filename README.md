@@ -9,6 +9,9 @@ transmitter. Don't forward its ports (8073 and 8074) to the internet.
 
 ## Use it
 
+You need Windows and WSJT-X (tested with 3.3.0 beta 14). Download `WSJT-X-Remote.exe` from the
+[latest release](https://github.com/ckoval7/wsjtx-remote/releases/latest). There is nothing to install.
+
 1. In WSJT-X, open File > Settings > Reporting and tick "Accept UDP requests". In the View menu, turn
    on Band Buttons if you want to change band from the phone.
 2. Start WSJT-X Remote. Its icon appears in the system tray, grey until it hears WSJT-X.
@@ -40,6 +43,11 @@ The tests use a simulated WSJT-X and never touch a radio. They need Linux with G
 OpenSSL and `certutil`. GitHub Actions runs them, then builds the exe on Windows and checks that it starts.
 On `main` and version tags it can also sign the exe and send it to VirusTotal:
 see [docs/signing.md](docs/signing.md) to set that up.
+
+To publish a release, set the version in `app/version.py`, merge that to `main`, then tag it:
+
+    git tag v0.1.0
+    git push origin v0.1.0
 
 ## Data from others
 

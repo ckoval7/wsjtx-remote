@@ -28,6 +28,11 @@ jobs:
       - run: pip install -r app/requirements.txt "pyinstaller==6.22.3"
       - name: Check that GridTracker can share the port on Windows
         run: python tests/test_relay.py
+      - name: Check that the tag matches the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python tests/check-tag.py $env:TAG
       - run: pyinstaller --noconfirm wsjtx-remote.spec
       - name: Check that the exe runs
         run: ./tests/check-exe.ps1 "dist/WSJT-X Remote.exe"
@@ -113,3 +118,34 @@ jobs:
           vt_api_key: ${{ secrets.VT_API_KEY }}
           files: WSJT-X Remote.exe
           request_rate: 4
+
+  # A version tag, such as v0.1.0, publishes the signed exe for everyone.
+  release:
+    needs: [sign, virustotal]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: WSJT-X-Remote
+      - name: Publish the release
+        run: |
+          mv "WSJT-X Remote.exe" WSJT-X-Remote.exe  # GitHub would turn the space into a dot
+          hash=$(sha256sum WSJT-X-Remote.exe | cut -d " " -f 1)
+          {
+            echo "Download **WSJT-X-Remote.exe** below and run it on the Windows PC that runs WSJT-X."
+            echo "The [README](https://github.com/$GH_REPO/blob/$TAG/README.md#use-it) has the setup."
+            echo
+            echo "The exe is signed. [VirusTotal report](https://www.virustotal.com/gui/file/$hash)"
+            echo
+            echo "SHA-256: \`$hash\`"
+          } > notes.md
+          gh release create "$TAG" WSJT-X-Remote.exe --verify-tag --title "WSJT-X Remote ${TAG#v}" \
+            --notes-file notes.md --generate-notes
