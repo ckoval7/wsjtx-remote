@@ -1,8 +1,8 @@
 # Signing and VirusTotal
 
 The build signs the exe with Azure Artifact Signing, then uploads the signed exe to
-VirusTotal. It does this only on `main` and on tags that start with `v`. Until the steps
-below are done, both are skipped and the build makes the unsigned exe only.
+VirusTotal. It does this only on `main` and on tags that start with `v`. Other branches make
+the unsigned exe only.
 
 No Azure password or key is stored in GitHub. Azure trusts this repository's `signing`
 environment directly.
@@ -52,15 +52,13 @@ In [Settings > Environments](https://github.com/ckoval7/wsjtx-remote/settings/en
 
 ## 3. GitHub: the variables
 
-In [Settings > Secrets and variables > Actions > Variables](https://github.com/ckoval7/wsjtx-remote/settings/variables/actions),
-add these repository variables. None of them is secret.
+In the same `signing` environment, add these under **Environment variables**. None of them is
+secret, and the build doesn't look for them among the secrets.
 
 - `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT` and
   `SIGNING_ACCOUNT`, as printed in step 1
 - `SIGNING_PROFILE`, the name of your certificate profile, from the signing account's
   **Certificate profiles** page in the Azure portal. It must be a Public Trust profile.
-
-Signing starts once `AZURE_CLIENT_ID` is set, so add that one last.
 
 ## If it fails
 

@@ -37,13 +37,13 @@ jobs:
           path: dist/WSJT-X Remote.exe
           if-no-files-found: error
 
-  # Signs only main and version tags, once docs/signing.md has been followed.
+  # Signs only main and version tags. docs/signing.md has the setup.
   # The "signing" environment refuses other branches too. Actions are pinned here
   # because they run beside the right to sign.
   sign:
     needs: [test, exe]
     if: >-
-      vars.AZURE_CLIENT_ID != '' &&
+      github.repository == 'ckoval7/wsjtx-remote' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: windows-latest
     environment: signing
