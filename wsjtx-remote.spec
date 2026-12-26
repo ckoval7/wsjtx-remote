@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """How PyInstaller packs the program into one exe. Build it with: pyinstaller wsjtx-remote.spec"""
 import sys
 

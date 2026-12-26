@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Knows who has been worked before, by the rule WSJT-X uses.
 
 WSJT-X's "worked before" means the same full callsign on the same band. The mode counts

@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Corey Koval */
+/* SPDX-License-Identifier: MIT */
 :root { color-scheme: dark; --bg: #11161c; --panel: #1b232c; --line: #2c3743; --text: #e8edf2;
   --dim: #9aa8b6; --go: #4fc38a; --wait: #e0b04c; --stop: #d8453b; }
 * { box-sizing: border-box; }

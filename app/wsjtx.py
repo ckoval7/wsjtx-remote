@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """WSJT-X's UDP protocol: reading what it reports and building requests to it.
 
 The message layouts are documented in Network/NetworkMessage.hpp in the WSJT-X source.

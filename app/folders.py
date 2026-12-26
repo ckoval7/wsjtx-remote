@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Where the program finds its own files, and where it keeps what is private to this PC."""
 import os
 import shutil

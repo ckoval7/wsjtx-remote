@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
+
 # Runs a freshly built exe: its self-test first, then a real start that has to serve the phone page.
 param([Parameter(Mandatory)] [string] $Exe)
 $ErrorActionPreference = "Stop"

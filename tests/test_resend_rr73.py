@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """A station we just logged didn't get RR73 and sends its R-report again."""
 
 import fake

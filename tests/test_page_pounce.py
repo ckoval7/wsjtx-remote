@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """The phone page while following a hard-to-get station."""
 import asyncio
 import pathlib

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Runs on the WSJT-X PC and serves the phone page.
 
 tray.py runs this from the system tray. To run it in a console window instead: python helper.py

@@ -1,4 +1,7 @@
 @echo off
+rem SPDX-FileCopyrightText: 2026 Corey Koval
+rem SPDX-License-Identifier: MIT
+
 rem Runs the remote from source, in the system tray. The first start on a PC also sets it up.
 setlocal
 cd /d "%~dp0"

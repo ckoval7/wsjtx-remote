@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """GridTracker listens on the same port as the helper. Both have to hear WSJT-X and reach it."""
 
 import asyncio

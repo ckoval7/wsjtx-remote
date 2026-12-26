@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Corey Koval
+// SPDX-License-Identifier: MIT
 "use strict";
 const $ = (id) => document.getElementById(id);
 const BANDS = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "2m", "70cm"];
