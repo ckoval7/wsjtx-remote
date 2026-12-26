@@ -31,6 +31,8 @@ main { display: flex; flex-direction: column; padding: 0 16px 170px; max-width: 
 #banner { background: var(--wait); color: #1a1405; border-radius: 10px; padding: 10px 14px; }
 #card { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--panel); }
 #card h2 { margin: 0 0 6px; font-size: 20px; line-height: 32px; color: inherit; }
+/* One line each, or a long callsign would make the card taller and push the list down. */
+#card h2, #where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #where { margin: -4px 0 6px; min-height: 20px; line-height: 20px; font-size: 15px; opacity: .85; }
 #card.answered, #card.logged { background: #17714a; }
 #card.answered h2 { font-size: 25px; }
