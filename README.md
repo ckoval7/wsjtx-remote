@@ -38,6 +38,8 @@ From source, the private files stay in `app`, and `.gitignore` keeps them out of
 
 The tests use a simulated WSJT-X and never touch a radio. They need Linux with Google Chrome,
 OpenSSL and `certutil`. GitHub Actions runs them, then builds the exe on Windows and checks that it starts.
+On `main` and version tags it can also sign the exe and send it to VirusTotal:
+see [docs/signing.md](docs/signing.md) to set that up.
 
 ## Data from others
 
