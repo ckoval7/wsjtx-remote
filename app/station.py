@@ -7,6 +7,7 @@ import struct
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import hunt
 import places
 import spectrum
 import worked
@@ -32,6 +33,8 @@ class Station:
     LOG_GRACE = 6  # seconds to let the log finish before calling the next station
     SCREEN_LIMIT = 15  # seconds to wait for a button press; the first one searches WSJT-X's window
     ABANDONED_AFTER = 22  # seconds without a phone before its transmission is stopped
+    HUNT_STAYS = 600  # seconds without a phone before a hunt ends; it never calls meanwhile
+    PC_STOP = 1.5  # seconds Tx stays off, for no reason we know, before it counts as stopped on the PC
 
     def __init__(self, sock, make_screen):
         self.sock = sock
@@ -43,6 +46,7 @@ class Station:
         self.addr, self.client_id, self.schema, self.last_seen = None, "", 2, 0.0
         self.status = {}
         self.heard = {}  # callsign -> latest decode that is a CQ or calls us
+        self.latest = {}  # callsign -> (decode, who it was sent to, when), whatever it said
         self.listed = []  # the callers on show; only changes once a burst of decodes ends
         self.list_due = 0.0  # 0 when no redraw is waiting
         self.listed_cycle = 0
@@ -51,6 +55,8 @@ class Station:
         self.stage = ""  # "", "calling", "answered" or "logged"
         self.qso_at = 0.0
         self.next_call = ""  # the station to answer once this contact ends
+        self.hunt = None  # the hard-to-get station we are after, if any
+        self.calling_cq = False  # WSJT-X can still name the last station while it calls CQ
         self.idle_since = 0.0
         self.alert = None
         self.alerted = {}  # callsign -> when it last raised an alert
@@ -107,11 +113,13 @@ class Station:
     def disconnect(self):
         self.addr, self.status, self.phone_started_tx = None, {}, False
         self.stage, self.next_call = "", ""
+        self.end_hunt("WSJT-X is gone")
         self.clear_heard()
         self.changed.set()
 
     def clear_heard(self):
         self.heard.clear()
+        self.latest.clear()
         self.listed = []
         self.signals.clear()
         self.waterfall.clear()
@@ -121,16 +129,24 @@ class Station:
         now = time.time()
         if status["freq"] != old.get("freq") or status["mode"] != old.get("mode"):
             self.clear_heard()
+            if old:
+                self.end_hunt("the band or mode changed")
         if status["dx_call"] != old.get("dx_call"):
             self.start_qso(status["dx_call"])
         message = status["tx_message"]
         started = status["transmitting"] and not old.get("transmitting")
         if status["transmitting"] and message and (started or message != old.get("tx_message")):
-            if message.startswith("CQ "):
+            self.calling_cq = message.startswith("CQ ")
+            if self.calling_cq:
                 self.start_qso("")
             self.qso.append({"sent": True, "text": message, "at": now})
             self.qso_at = now
             log.info("Sending '%s'", message)
+            if self.hunt and status["dx_call"] == self.hunt.call and not self.calling_cq:
+                self.hunt.on_sent(message)
+                if message.endswith(hunt.SIGN_OFFS):
+                    self.hunt = None  # got it; the contact card shows the rest
+                    self.heard.pop(status["dx_call"], None)
             if status["dx_call"] in self.resent and message.endswith((" RR73", " RRR")):
                 self.stage = "logged"  # it already is, so this ends the contact
         if self.stage == "logged" and status["tx_enabled"] and not old.get("tx_enabled"):
@@ -149,6 +165,10 @@ class Station:
     def busy(self):
         return bool(self.status) and (self.status["tx_enabled"] or self.status["transmitting"])
 
+    def on_hunted(self):
+        """Is WSJT-X calling or working the station we are after?"""
+        return self.busy() and self.status["dx_call"] == self.hunt.call and not self.calling_cq
+
     def start_qso(self, call):
         """Clear the contact on show. WSJT-X may name the station after we heard it reply."""
         self.qso.clear()
@@ -165,7 +185,7 @@ class Station:
             self.stage = "answered"
             self.raise_alert("answered", call)
 
-    def raise_alert(self, kind, call):
+    def raise_alert(self, kind, call, text=""):
         """Make the phone buzz. One station raises one alert per contact."""
         now = time.time()
         if kind in ("called", "answered"):
@@ -174,7 +194,7 @@ class Station:
             self.alerted[call] = now
         elif kind == "logged":
             self.alerted.pop(call, None)
-        self.alert = {"id": now, "kind": kind, "call": call}
+        self.alert = {"id": now, "kind": kind, "call": call, "text": text}
 
     def missed_rr73(self, call, decode):
         """Is a station we have just logged still sending its R-report?"""
@@ -194,6 +214,7 @@ class Station:
         to, sender = wsjtx.parse_message(decode["message"])
         if not sender:
             return
+        self.latest[sender] = decode, to, now
         grid = places.grid_in(decode["message"])
         if grid:
             self.grids.pop(sender, None)
@@ -202,10 +223,12 @@ class Station:
                 del self.grids[next(iter(self.grids))]  # the one heard longest ago
         my_call, dx_call = self.status.get("my_call"), self.status.get("dx_call")
         to_me = bool(my_call) and to == my_call
-        signing_off = decode["message"].endswith((" 73", " RR73", " RRR"))
+        signing_off = decode["message"].endswith(hunt.SIGN_OFFS)
         # RR73 to someone else means that contact is over, so the sender is free to be called.
         finished = not to_me and decode["message"].endswith(" RR73")
-        if to == "CQ" or finished or (to_me and not signing_off):
+        # For the station we are after, any sign-off will do.
+        wanted = bool(self.hunt) and sender == self.hunt.call and self.hunt.on_decode(decode, to, to_me)
+        if to == "CQ" or finished or wanted or (to_me and not signing_off):
             self.heard[sender] = {**decode, "to_me": to_me, "at": now}
         else:
             self.heard.pop(sender, None)  # busy with someone else now
@@ -230,6 +253,8 @@ class Station:
                                 "sent": record.get("rst_sent", ""), "rcvd": record.get("rst_rcvd", ""),
                                 "time": record.get("time_off", "")[:4], "at": time.time()})
         self.heard.pop(call, None)  # it is only waiting for us if it calls again
+        if self.hunt and self.hunt.call == call:
+            self.hunt = None
         if call == self.status.get("dx_call"):
             self.stage, self.qso_at, self.notice = "logged", time.time(), ""
         self.worked_before.add(record)
@@ -256,6 +281,7 @@ class Station:
         for call in [call for call, d in self.heard.items()
                      if now - d["at"] > (self.CALLER_STAYS if d["to_me"] else 2.5 * period)]:
             del self.heard[call]
+        self.latest = {call: d for call, d in self.latest.items() if now - d[2] < 2.5 * period}
         self.signals = {f: at for f, at in self.signals.items() if now - at < 2.5 * period}
         shown = {d["call"]: d for d in self.listed}
         listed = []
@@ -294,6 +320,7 @@ class Station:
         s = self.status
         now = time.time()
         stage = self.stage
+        hunted = self.hunt.call if self.hunt else ""
         shown_above = s.get("dx_call") if self.busy() or stage == "logged" else ""
         return {
             "type": "state", "now": now, "connected": bool(self.addr and s),
@@ -304,8 +331,9 @@ class Station:
             "log_problem": self.worked_before.problem,
             "period": wsjtx.period_seconds(s.get("mode")),
             # The station in the contact on show has its own card.
-            "stations": [d for d in self.listed if d["call"] != shown_above
-                         or (d["missed_rr73"] and not self.busy())],
+            "stations": [d for d in self.listed if d["call"] != hunted and (
+                d["call"] != shown_above or (d["missed_rr73"] and not self.busy()))],
+            "hunt": {**self.hunt.snapshot(), **self.where(hunted)} if hunted else None,
             "where": self.where(s["dx_call"]) if s and s["dx_call"] else None,
             "stage": stage, "qso": list(self.qso) if stage else [], "notice": self.notice,
             "next": self.next_call, "logged": list(self.logged), "alert": self.alert,
@@ -357,6 +385,11 @@ class Station:
         self.send(wsjtx.HALT_TX, struct.pack(">?", False))
 
     async def halt(self):
+        self.hunt = None  # or it would start calling again by itself
+        self.changed.set()
+        return await self.stop_tx()
+
+    async def stop_tx(self):
         # Never waits for another action, so Stop always goes out at once.
         self.halts += 1
         self.next_call = ""
@@ -402,6 +435,7 @@ class Station:
                     raise  # better than working a logged station from the start
                 log.warning("WSJT-X may start this contact over: %s", error)
         self.phone_started_tx = True
+        self.calling_cq = False
         self.send(wsjtx.REPLY, decode["raw"] + b"\0")
         if not await self.wait_for(lambda s: s["dx_call"] == call, 1.5):
             # It can also hold on to the last contact. Selecting Tx 6 resets that, and sends
@@ -456,6 +490,96 @@ class Station:
             return
         self.changed.set()
 
+    async def start_hunt(self, call):
+        """Follow one station, and call it each time it is free, until it is worked."""
+        call = call.strip().upper()
+        if not self.status:
+            raise Refused("WSJT-X is not connected to the helper")
+        if not wsjtx.is_callsign(call) or call == self.status["my_call"]:
+            raise Refused(f"'{call}' is not a callsign to call")
+        if self.hunt and self.hunt.call != call:
+            await self.stop_hunt()
+        if not self.hunt:
+            self.hunt = hunt.Hunt(call, self.status["mode"])
+            if call in self.latest:
+                decode, to, at = self.latest[call]
+                to_me = to == self.status["my_call"]
+                if self.hunt.on_decode(decode, to, to_me):
+                    self.heard[call] = {**decode, "to_me": to_me, "at": at}
+                self.hunt.heard_at = at
+            log.info("After %s", call)
+        self.changed.set()
+        return f"Pouncing on {call} when it's free"
+
+    async def stop_hunt(self):
+        """Give up on the station. A contact it has begun with us carries on."""
+        if not self.hunt:
+            return "Not after anyone"
+        call, unanswered = self.hunt.call, self.on_hunted() and self.stage == "calling"
+        self.hunt = None
+        self.changed.set()
+        if unanswered:
+            await self.stop_tx()
+        return f"No longer after {call}"
+
+    def end_hunt(self, why):
+        if self.hunt:
+            log.info("No longer after %s: %s", self.hunt.call, why)
+            self.raise_alert("hunt_over", self.hunt.call, f"No longer after {self.hunt.call}: {why}")
+            self.hunt = None
+            self.changed.set()
+
+    async def pounce(self):
+        """Call the station we are after as soon as it is free, and hold off while it isn't."""
+        target = self.hunt
+        if not target or not self.status or self.action_lock.locked():
+            return
+        if self.on_hunted():
+            if not target.calling:
+                target.calling, target.off_since = True, 0.0
+                if target.called_parity is None:
+                    target.called_parity = target.parity
+                self.changed.set()
+            why = target.why_hold(self.stage == "answered")
+            if why:
+                log.info("Holding off %s, as %s", target.call, why)
+                target.calling, self.stage = False, "calling"
+                self.changed.set()
+                self.send_halt()
+                await self.wait_for(lambda _: not self.busy(), 4)
+                return
+            if not target.is_free() or target.parity == target.called_parity:
+                target.free_until = 0.0  # WSJT-X is on it already
+                return
+        elif target.calling:
+            # Tx went off, or moved to someone else, and we didn't ask for it.
+            now = time.time()
+            target.off_since = target.off_since or now
+            if self.busy() or target.working or target.is_free() or self.status["watchdog"]:
+                target.calling = False
+                self.changed.set()
+            elif now - target.off_since > self.PC_STOP:
+                self.end_hunt("Tx was turned off on the PC")
+                return
+        if not target.is_free() or not self.phones:
+            return
+        if self.in_contact_with_other(target.call):
+            if not self.next_call:
+                self.next_call = target.call
+                self.changed.set()
+            return
+        target.free_until, target.problem = 0.0, ""
+        resumed = not target.calling
+        try:
+            log.info("Pouncing: %s", await self.act("answer", target.call))
+            target.called_parity = target.parity
+            if resumed and self.hunt is target and self.stage != "answered":
+                self.raise_alert("pounce", target.call)
+        except Refused as error:
+            log.warning("Pouncing on %s: %s", target.call, error)
+            target.problem = str(error)
+        self.changed.set()
+
     async def call_cq(self, halts):
         if not self.status:
             raise Refused("WSJT-X is not connected to the helper")
@@ -464,6 +588,7 @@ class Station:
         await self.clear_tx_first()
         await self.on_screen("select_cq")
         self.start_qso("")
+        self.calling_cq = True
         await self.enable_tx(halts)
         return "Calling CQ"
 
@@ -530,6 +655,10 @@ class Station:
         """Do one phone request and return the text to show."""
         if name == "halt":
             return await self.halt()
+        if name == "hunt":
+            return await self.start_hunt(argument)
+        if name == "unhunt":
+            return await self.stop_hunt()
         if name == "answer" and self.in_contact_with_other(argument):
             return self.line_up(argument)
         if self.action_lock.locked():
@@ -550,7 +679,7 @@ class Station:
                 return await self.change_band(argument)
             finally:
                 if self.halts != halts:  # Stop was pressed meanwhile, so make sure it won
-                    await self.halt()
+                    await self.stop_tx()
 
     # --- Running in the background ---
 
@@ -568,12 +697,16 @@ class Station:
             if self.addr and time.time() - self.last_seen > 45:  # it sends a heartbeat every 15 s
                 log.warning("WSJT-X stopped talking. It may have been closed")
                 self.disconnect()
+            if self.phones == 0 and time.time() - self.phone_last_seen > self.HUNT_STAYS:
+                self.end_hunt("no phone was connected")
             if (self.phone_started_tx and self.phones == 0
                     and time.time() - self.phone_last_seen > self.ABANDONED_AFTER):
                 log.warning("No phone connected, so stopping its transmission")
                 try:
-                    await self.halt()
+                    await self.stop_tx()
                     self.phone_started_tx = False
+                    if self.hunt:
+                        self.hunt.calling = False  # it may go on once a phone is back
                 except Refused as error:
                     log.error("%s", error)  # tries again next time round
 
@@ -594,6 +727,7 @@ class Station:
         while True:
             await asyncio.sleep(0.2)
             await self.answer_next()
+            await self.pounce()
 
     async def read_hold(self):
         """Notice if Hold Tx Freq is changed on the PC."""

@@ -192,7 +192,7 @@ async def act(station, socket_, text):
     try:
         request = json.loads(text)
         name, argument = request["action"], request.get("argument", "")
-        if name not in ("halt", "answer", "cq", "band", "tx", "rx", "clear", "hold"):
+        if name not in ("halt", "answer", "cq", "band", "tx", "rx", "clear", "hold", "hunt", "unhunt"):
             raise ValueError
         if not isinstance(argument, str):
             raise ValueError

@@ -52,9 +52,11 @@ def read_status(r):
     s = {"freq": r.take("Q"), "mode": r.text(), "dx_call": r.text(), "report": r.text(),
          "tx_mode": r.text(), "tx_enabled": r.take("?"), "transmitting": r.take("?"),
          "decoding": r.take("?"), "rx_offset": r.take("I"), "tx_offset": r.take("I"),
-         "my_call": r.text(), "my_grid": r.text(), "dx_grid": r.text(), "tx_message": ""}
+         "my_call": r.text(), "my_grid": r.text(), "dx_grid": r.text(), "watchdog": False,
+         "tx_message": ""}
     try:  # newer fields, missing from old versions
-        r.take("?"), r.text(), r.take("?"), r.take("B"), r.take("I"), r.take("I"), r.text()
+        s["watchdog"] = r.take("?")
+        r.text(), r.take("?"), r.take("B"), r.take("I"), r.take("I"), r.text()
         s["tx_message"] = r.text().strip()
     except struct.error:
         pass

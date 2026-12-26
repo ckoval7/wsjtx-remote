@@ -170,6 +170,12 @@ function isOurTurn(station, margin = 0) {
   return Math.abs(periods) % 2 === 1;
 }
 
+// If the page moved just before the tap, the wrong station may be under your finger.
+function tapRow(action) {
+  if (Date.now() - layoutChangedAt < 350) showResult("The list just moved. Tap again", false);
+  else action();
+}
+
 // Rows are kept and updated in place, so a redraw can't steal a tap or jump the page.
 function updateRows(list, stations) {
   const rows = new Map([...list.children].map((row) => [row.dataset.call, row]));
@@ -186,12 +192,14 @@ function updateRows(list, stations) {
       const numbers = el("span", "", "numbers");
       numbers.append(el("span", "", "snr"), el("small", "", "path"));
       button.append(name, numbers);
-      button.onclick = () => {
-        // If the page moved just before the tap, the wrong station may be under your finger.
-        if (Date.now() - layoutChangedAt < 350) showResult("The list just moved. Tap again", false);
-        else act("answer", station.call);
-      };
+      button.onclick = () => tapRow(() => act("answer", station.call));
       row.append(button);
+      if (list === $("cqs")) {
+        const pounce = el("button", "Pounce", "pounce");
+        pounce.setAttribute("aria-label", `Pounce on ${station.call}`);
+        pounce.onclick = () => tapRow(() => act("hunt", station.call));
+        row.append(pounce);
+      }
     }
     rows.delete(station.call);
     row.querySelector("small").textContent = describe(station);
@@ -226,6 +234,29 @@ function cardTitle(s) {
   return s.dx_call ? `Calling ${s.dx_call}, no answer yet` : "Transmit is on";
 }
 
+const showLines = (lines) => lines.map((line) => el("li", line.text, line.sent ? "sent" : ""));
+
+// The station you are after: what it is doing, and whether it is being called.
+function showHunt(hunt) {
+  $("hunt").hidden = !hunt;
+  $("hunt-form").hidden = Boolean(hunt) || !state || !state.connected;
+  if (!hunt) return;
+  $("hunt").classList.toggle("calling", hunt.calling);
+  $("hunt-title").textContent = hunt.calling ? `Calling ${hunt.call}` : `Waiting for ${hunt.call}`;
+  $("hunt-where").textContent = [hunt.place, hunt.path].filter(Boolean).join(" \u00b7 ");
+  $("hunt-lines").replaceChildren(...showLines(hunt.lines));
+  $("unhunt").disabled = !isOpen();
+  showHuntStatus(hunt);
+}
+
+function showHuntStatus(hunt) {
+  const age = Math.floor((Date.now() / 1000 + clockSkew - hunt.heard_at) / 10) * 10;
+  const heard = !hunt.heard_at ? "Not heard yet"
+    : `${hunt.snr > 0 ? "+" : ""}${hunt.snr} dB${age > 20 ? `, ${age} s ago` : ""}`;
+  $("hunt-status").textContent = hunt.problem
+    || (hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
+}
+
 function render() {
   if (touching) return; // redrawing now would lose the tap; it catches up on release
   const online = Boolean(state && state.connected);
@@ -241,17 +272,26 @@ function render() {
   $("cq").disabled = $("band").disabled = !online || !isOpen();
 
   showTuning(s);
-  const stage = online ? state.stage : "";
+  const hunt = online ? state.hunt : null;
+  // One card for the station you are after: this one until it answers, then the contact's.
+  const answered = hunt && hunt.calling && state.stage === "answered";
+  showHunt(answered ? null : hunt);
+  if (answered) $("hunt-form").hidden = true;
+  const stage = online && !(hunt && !answered && s.dx_call === hunt.call && state.stage === "calling"
+    && !s.tx_message.startsWith("CQ ")) ? state.stage : "";
   $("card").hidden = !stage;
   $("card").classList.toggle("answered", stage === "answered");
   $("card").classList.toggle("logged", stage === "logged");
   $("card-title").textContent = stage ? cardTitle(s) : "";
+  // For a station you called that went to someone else, which takes it off the list.
+  $("keep-after").hidden = stage !== "calling" || Boolean(hunt) || !s.dx_call || s.tx_message.startsWith("CQ ");
+  $("keep-after").disabled = !isOpen();
   // A CQ may still have the last station's name in WSJT-X.
   const where = stage && state.where && !cardTitle(s).startsWith("Calling CQ") ? state.where : {};
   $("where").textContent = [where.place, where.path].filter(Boolean).join(" \u00b7 ");
   $("notice").textContent = online ? state.notice : "";
   const qso = online ? state.qso.slice(state.notice ? -2 : -3) : [];
-  $("qso").replaceChildren(...qso.map((line) => el("li", line.text, line.sent ? "sent" : "")));
+  $("qso").replaceChildren(...showLines(qso));
 
   const stations = online ? state.stations : [];
   const me = stations.filter((d) => d.to_me);
@@ -271,7 +311,7 @@ function render() {
   $("nobody").textContent = worked ? "Nobody new right now" : "Nobody right now";
   $("hint").textContent = cqs.length ? "\u00b7 green: answer now" : "";
 
-  const layout = [me.map((d) => d.call), cqs.map((d) => d.call), stage, online && inContact(), online].join("|");
+  const layout = [me.map((d) => d.call), cqs.map((d) => d.call), stage, hunt && !answered, online && inContact(), online].join("|");
   if (layout !== shownLayout) layoutChangedAt = Date.now();
   shownLayout = layout;
 
@@ -289,13 +329,15 @@ function checkAlert() {
     if (alert.kind === "called") showResult(`${alert.call} is calling you`, true);
     if (alert.kind === "repeat") showResult(`${alert.call} still needs your RR73`, true);
     if (alert.kind === "waiting") showResult(`Logged. ${alert.call} is calling you`, true);
+    if (alert.kind === "pounce") showResult(`Pouncing on ${alert.call}`, true);
+    if (alert.kind === "hunt_over") showResult(alert.text, false);
     if (alert.kind === "answered" || alert.kind === "logged") {
       $("card").classList.remove("flash");
       void $("card").offsetWidth; // restarts the animation
       $("card").classList.add("flash");
     }
-    if (navigator.vibrate) navigator.vibrate(alert.kind === "logged" ? 80 : [200, 100, 200]);
-    if (soundOn()) beep(alert.kind === "logged" ? [660] : [880, 1175]);
+    if (navigator.vibrate) navigator.vibrate(["logged", "pounce"].includes(alert.kind) ? 80 : [200, 100, 200]);
+    if (soundOn() && alert.kind !== "pounce") beep(alert.kind === "logged" ? [660] : [880, 1175]);
   }
   lastAlert = id;
 }
@@ -476,7 +518,9 @@ function tick() {
   if (!state) return;
   const now = Date.now() / 1000 + clockSkew;
   $("clock-bar").style.transform = `scaleX(${(now % state.period) / state.period})`;
-  if (!touching) showTurns(); // only the colour changes, so nothing moves
+  if (touching) return;
+  showTurns(); // only the colour changes, so nothing moves
+  if (state.hunt) showHuntStatus(state.hunt);
 }
 
 $("sound").onclick = () => {
@@ -493,6 +537,14 @@ $("band").onchange = () => {
 $("show-worked").onclick = () => {
   localStorage.setItem("worked", showWorked() ? "hide" : "show");
   if (state) render();
+};
+$("keep-after").onclick = () => act("hunt", state.status.dx_call);
+$("unhunt").onclick = () => act("unhunt");
+$("hunt-form").onsubmit = (event) => {
+  event.preventDefault();
+  $("hunt-call").blur();
+  act("hunt", $("hunt-call").value);
+  $("hunt-call").value = "";
 };
 $("cq").onclick = () => act("cq");
 $("halt").onclick = () => act("halt");

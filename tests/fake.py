@@ -33,6 +33,7 @@ class Fake:
         s.logwin = False
         s.accepted = 0
         s.mute = False
+        s.watchdog = False
         s.prog = 0
         s.next = ""
         s.logdx = ""
@@ -58,7 +59,7 @@ class Fake:
             + t("K3CPK")
             + t("FM19")
             + t("")
-            + b"\0"
+            + struct.pack(">?", s.watchdog)
             + t("")
             + b"\0\0"
             + struct.pack(">II", 50, 15)

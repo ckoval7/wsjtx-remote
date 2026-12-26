@@ -43,10 +43,10 @@ main { display: flex; flex-direction: column; padding: 0 16px 170px; max-width: 
 #notice:empty { display: none; }
 /* Room for three lines, so a new one does not push the list down. */
 #lines { min-height: 90px; }
-#qso li { height: 30px; padding: 5px 0; line-height: 20px; overflow: hidden; font-family: ui-monospace, monospace; font-size: 15px; }
-#qso li.sent { opacity: .75; }
-#qso li::before { content: "Rx  "; opacity: .7; white-space: pre; }
-#qso li.sent::before { content: "Tx  "; }
+ul.lines li { height: 30px; padding: 5px 0; line-height: 20px; overflow: hidden; font-family: ui-monospace, monospace; font-size: 15px; }
+ul.lines li.sent { opacity: .75; }
+ul.lines li::before { content: "Rx  "; opacity: .7; white-space: pre; }
+ul.lines li.sent::before { content: "Tx  "; }
 
 .stations button { width: 100%; min-height: 56px; margin-bottom: 7px; display: grid; text-align: left;
   grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-left: 4px solid var(--go); }
@@ -122,3 +122,28 @@ footer button, footer select { min-height: 54px; background: var(--bg); }
   background: none; white-space: nowrap; }
 #log-problem { color: var(--wait); font-size: 14px; margin: 0 0 6px; }
 #log-problem:empty { display: none; }
+
+#hunt { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--panel);
+  border: 2px solid var(--wait); }
+#hunt.calling { border-color: var(--stop); }
+#hunt div { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#hunt h2, #hunt p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hunt h2 { font-size: 20px; line-height: 32px; color: inherit; }
+#hunt p { min-height: 22px; }
+#hunt-where { font-size: 15px; opacity: .85; }
+#hunt-status { color: var(--wait); font-weight: 600; }
+#hunt-lines { min-height: 90px; }
+#card { position: relative; }
+#keep-after { position: absolute; top: 12px; right: 14px; }
+#card:has(#keep-after:not([hidden])) h2, #card:has(#keep-after:not([hidden])) #where { padding-right: 92px; }
+#unhunt { background: none; white-space: nowrap; }
+#cqs li { display: flex; gap: 5px; }
+#cqs li > button:first-child { padding: 0 10px; }
+#cqs li > button:first-child { flex: 1; min-width: 0; }
+#cqs .pounce { width: auto; padding: 0 5px; font-size: 12px; display: block; border: 1px solid var(--line); }
+#hunt-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin-top: 10px; }
+#hunt-call { text-transform: uppercase; }
+#hunt-call::placeholder { text-transform: none; color: var(--dim); }
+/* The dB figure is short, so a long place name can run on above the distance. */
+#cqs .numbers { min-width: 110px; }
+#cqs .title { margin-right: -48px; }
