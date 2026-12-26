@@ -30,6 +30,8 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r app/requirements.txt "pyinstaller==6.22.3"
+      - name: Check that GridTracker can share the port on Windows
+        run: python tests/test_relay.py
       - run: pyinstaller --noconfirm wsjtx-remote.spec
       - name: Check that the exe runs
         run: ./tests/check-exe.ps1 "dist/WSJT-X Remote.exe"

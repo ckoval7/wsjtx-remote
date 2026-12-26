@@ -16,6 +16,12 @@ transmitter. Don't forward its ports (8073 and 8074) to the internet.
 
 The exe keeps its log, paired phones and HTTPS certificate in `%LOCALAPPDATA%\WSJT-X Remote`.
 
+## With GridTracker
+
+Both can run at once, with no settings to change. WSJT-X can only report to one program on a port, so
+this one passes everything on to GridTracker and hands GridTracker's replies back. `app/relay.py`
+explains how. Any other program that listens for WSJT-X on all of the PC's addresses works the same way.
+
 ## Run it from source
 
 Double-click `WSJT-X Remote.cmd`. The first start makes a `.venv` and installs what it needs.

@@ -22,6 +22,7 @@ from aiohttp import WSMsgType, web
 
 import certificate
 import folders
+import relay
 import spectrum
 from screen import Screen
 from station import SHOW, Refused, Station
@@ -241,8 +242,8 @@ def start_listening(station, rows):
     return listener
 
 
-def listen(sock, loop, station):
-    """Read datagrams on a thread and hand them to the event loop."""
+def listen(sock, on_datagram):
+    """Read datagrams until the socket closes. Runs on its own thread."""
     while True:
         try:
             data, addr = sock.recvfrom(65535)
@@ -251,9 +252,9 @@ def listen(sock, loop, station):
         except OSError:
             return
         try:
-            loop.call_soon_threadsafe(station.on_datagram, data, addr)
+            on_datagram(data, addr)
         except RuntimeError:
-            return  # shutting down
+            return  # the event loop is shutting down
 
 
 def make_app(sock, make_screen, token_file):
@@ -267,8 +268,15 @@ def make_app(sock, make_screen, token_file):
         app[WATCHERS] = set()
         rows = asyncio.Queue()
         listener = start_listening(station, rows)
-        threading.Thread(target=listen, args=(sock, asyncio.get_running_loop(), station),
-                         daemon=True).start()
+        others = relay.Relay(sock.getsockname()[1])
+        loop = asyncio.get_running_loop()
+
+        def on_datagram(data, addr):
+            others.pass_on(data, addr)
+            loop.call_soon_threadsafe(station.on_datagram, data, addr)
+
+        threading.Thread(target=listen, args=(sock, on_datagram), daemon=True).start()
+        threading.Thread(target=listen, args=(others.sock, others.pass_back), daemon=True).start()
         tasks = [asyncio.create_task(work) for work in
                  (broadcast(app), station.watch(), station.keep_list(), station.keep_going(),
                   station.keep_worked(),
@@ -283,6 +291,7 @@ def make_app(sock, make_screen, token_file):
         for task in tasks:
             task.cancel()
         sock.close()
+        others.close()
 
     async def close_phones(app):
         await asyncio.gather(*(socket_.close(code=4000, message=b"helper stopped")

@@ -156,3 +156,8 @@ def sock(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", port))
     return s
+
+
+def free_port():
+    with sock(0) as s:
+        return s.getsockname()[1]
