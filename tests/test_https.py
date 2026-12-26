@@ -26,7 +26,9 @@ def constraints():
     f = pathlib.Path(d) / "u"
     C.server_context(f, "192.168.1.5")
     ca = f / "authority.crt"
-    before = ca.read_bytes()
+    before, server = ca.read_bytes(), (f / "server.pem").read_bytes()
+    C.server_context(f, "192.168.1.5")
+    assert (f / "server.pem").read_bytes() == server, "a restart made a new certificate"
     assert sh("openssl", "verify", "-CAfile", ca, f / "server.pem").stdout.strip().endswith("OK")
     assert (
         sh("openssl", "verify", "-verify_ip", "192.168.1.5", "-CAfile", ca, f / "server.pem").returncode == 0
@@ -35,6 +37,16 @@ def constraints():
     assert ca.read_bytes() == before
     assert sh("openssl", "verify", "-verify_ip", "10.0.0.9", "-CAfile", ca, f / "server.pem").returncode == 0
     a, k = C.load_authority(f)
+    assert C.still_good(f / "server.pem", a, "10.0.0.9")
+    assert not C.still_good(f / "server.pem", a, "10.0.0.8")
+    C.server_context(pathlib.Path(d) / "other", "10.0.0.9")
+    assert not C.still_good(pathlib.Path(d) / "other/server.pem", a, "10.0.0.9")
+    (f / "cut.pem").write_bytes((f / "server.pem").read_bytes()[:300])
+    assert not C.still_good(f / "cut.pem", a, "10.0.0.9")
+    real, C.start = C.start, lambda *b, days: real(*b, days=20)
+    (f / "old.pem").write_bytes(C.make_server(a, k, "10.0.0.9"))
+    C.start = real
+    assert not C.still_good(f / "old.pem", a, "10.0.0.9"), "about to run out"
     (f / "bad.pem").write_bytes(C.make_server(a, k, "8.8.8.8"))
     r = sh("openssl", "verify", "-CAfile", ca, f / "bad.pem")
     assert r.returncode and "permitted subtree" in r.stderr, r

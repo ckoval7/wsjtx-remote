@@ -1,8 +1,8 @@
 # Signing and VirusTotal
 
 The build signs the exe with Azure Artifact Signing, then uploads the signed exe to
-VirusTotal. It does this only on `main` and on tags that start with `v`. Other branches make
-the unsigned exe only.
+VirusTotal. It does this only on `main` and on tags that start with `v`. An exe built by
+hand from another branch stays unsigned.
 
 No Azure password or key is stored in GitHub. Azure trusts this repository's `signing`
 environment directly.

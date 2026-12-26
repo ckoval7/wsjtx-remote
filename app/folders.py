@@ -18,8 +18,8 @@ def private():
     if not PACKAGED:
         return CODE
     folder = Path(os.environ["LOCALAPPDATA"]) / "WSJT-X Remote"
-    if not folder.exists():
-        folder.mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    if not any((folder / name).exists() for name in KEPT):
         bring_over(Path(sys.executable).resolve().parent / "app", folder)
     return folder
 
