@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11161c">
+<title>Set up the app</title>
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/install.js" defer></script>
+</head>
+<body id="install">
+<h1>Set up the app on this phone</h1>
+<p>You do this once. It lets Android trust your PC, so the page can be installed and keep the screen on.</p>
+<ol>
+  <li><a class="button" href="/certificate" download>Download the certificate</a></li>
+  <li>In Android Settings, search for <b>CA certificate</b> and open it. It is usually under
+    Security &amp; privacy, More security settings, Encryption &amp; credentials, Install a certificate.</li>
+  <li>Android warns that your data won't be private. Tap <b>Install anyway</b> and pick
+    <b>wsjtx-remote.crt</b>. This certificate only works for addresses on home networks, not for websites.
+    Android may later mention a certificate from an unknown third party. That is this one.</li>
+  <li><a class="button" id="secure">Open the secure page</a> If Chrome shows a warning, the
+    certificate isn't installed yet. Pair again if it asks.</li>
+  <li>Tap <b>Install app</b> at the bottom of that page, or use Chrome's menu.</li>
+</ol>
+<p>To undo this later, remove the certificate under Encryption &amp; credentials, User credentials or
+  Trusted credentials.</p>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11161c">
+<title>WSJT-X Remote</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<form id="pair" hidden>
+  <h1>Pair this phone</h1>
+  <label for="code">Enter the 6-digit code shown on the PC</label>
+  <input id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required>
+  <button>Pair</button>
+  <p id="pair-error" role="alert"></p>
+</form>
+
+<div id="main" hidden>
+  <header>
+    <div>
+      <strong id="freq">--</strong> <span id="mode"></span>
+    </div>
+    <button id="sound" aria-label="Alert sound"></button>
+    <span id="radio">Offline</span>
+    <div id="clock"><div id="clock-bar"></div></div>
+  </header>
+
+  <main>
+    <p id="banner" role="status" hidden></p>
+    <button id="tune-toggle" aria-expanded="false" aria-controls="tune">
+      <span id="tx-shown">Tx --</span><span id="rx-shown">Rx --</span><span id="tune-hint">Waterfall</span>
+    </button>
+    <section id="tune" hidden>
+      <div id="fall">
+        <canvas id="rows" width="448" height="120"></canvas>
+        <p id="sound-problem"></p>
+        <canvas id="busy" width="448" height="1"></canvas>
+        <i id="tx-mark"></i><i id="rx-mark"></i>
+      </div>
+      <div id="scale" aria-hidden="true"></div>
+      <form id="exact">
+        <button type="button" id="pick-tx" aria-pressed="true" aria-label="Set the Tx frequency">Tx</button>
+        <button type="button" id="pick-rx" aria-pressed="false" aria-label="Set the Rx frequency">Rx</button>
+        <button type="button" data-step="-10" aria-label="Down 10 hertz">&minus;</button>
+        <input id="hertz" inputmode="numeric" maxlength="4" pattern="[0-9]{3,4}" aria-label="Frequency in hertz"
+          enterkeyhint="done" autocomplete="off">
+        <button type="button" data-step="10" aria-label="Up 10 hertz">+</button>
+        <button type="button" id="clear" aria-label="Move Tx to a clear spot">Clear spot</button>
+      </form>
+      <div id="options">
+        <label><input type="checkbox" id="hold"> Hold Tx</label>
+        <label><input type="checkbox" id="auto-clear"> Auto clear spot</label>
+      </div>
+    </section>
+    <section id="card" hidden>
+      <h2 id="card-title"></h2>
+      <p id="where"></p>
+      <div id="lines"><ul id="qso"></ul><p id="notice"></p></div>
+    </section>
+    <section id="me-section" hidden><h2>Calling you</h2><ul id="me" class="stations"></ul></section>
+    <section><div id="cqs-head"><h2>CQ or RR73 <small id="hint"></small></h2>
+      <button id="show-worked" hidden></button></div>
+      <p id="log-problem"></p><ul id="cqs" class="stations"></ul>
+      <p id="nobody">Nobody right now</p></section>
+    <section id="logged-section" hidden><h2>Logged</h2><ul id="logged"></ul></section>
+    <section id="app-setup">
+      <button id="install-app" hidden>Install app</button>
+      <a id="install-help" href="/install" hidden>Set this up as an app</a>
+    </section>
+  </main>
+
+  <footer>
+    <p id="result" role="status"></p>
+    <div>
+      <select id="band" aria-label="Change band"></select>
+      <button id="cq">Call CQ</button>
+      <button id="halt">Stop Tx</button>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

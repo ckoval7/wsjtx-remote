@@ -1,0 +1,22 @@
+# Private to this PC. app/https holds the certificate key that paired phones trust.
+/app/https/
+/app/paired_phones.json
+*.pem
+*.key
+*.pfx
+*.p12
+.env
+*.log
+*.log.*
+
+# Python and build output
+/.venv/
+__pycache__/
+*.pyc
+/build/
+/dist/
+
+# Output of the step 1 test script, kept on this PC only
+/old-tests/
+/wsjtx_probe*
+/wsjtx_controls*

@@ -1,0 +1,470 @@
+"""Runs on the WSJT-X PC and serves the phone page.
+
+tray.py runs this from the system tray. To run it in a console window instead: python helper.py
+"""
+import argparse
+import asyncio
+import ctypes
+import hashlib
+import hmac
+import importlib.util
+import json
+import logging
+import logging.handlers
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+from urllib.parse import urlsplit
+
+from aiohttp import WSMsgType, web
+
+import certificate
+import folders
+import spectrum
+from screen import Screen
+from station import SHOW, Refused, Station
+
+COOKIE = "wsjtx_remote"
+SECURE_COOKIE = "wsjtx_remote_secure"  # apart, as an HTTP page can't replace an HTTPS cookie
+LOG_NAME = "helper.log"
+log = logging.getLogger("helper")
+
+
+class Pairing:
+    """Lets in phones that were given the code shown on the PC."""
+
+    def __init__(self, path):
+        self.path = path
+        self.hashes = set(json.loads(path.read_text())) if path.exists() else set()
+        self.new_code()
+
+    def new_code(self):
+        self.code = f"{secrets.randbelow(10**6):06d}"
+        self.failures = 0
+
+    def replace_code(self):
+        self.new_code()
+        print(f"  New pairing code: {self.code}", flush=True)
+
+    def pair(self, code):
+        """Return a new phone's token, or None if the code is wrong."""
+        if not hmac.compare_digest(code.encode(), self.code.encode()):
+            self.failures += 1
+            if self.failures >= 5:  # stops guessing
+                self.replace_code()
+            return None
+        token = secrets.token_urlsafe(32)
+        self.hashes.add(self.digest(token))
+        self.path.write_text(json.dumps(sorted(self.hashes)))
+        self.replace_code()  # each code works once
+        return token
+
+    def knows(self, token):
+        return bool(token) and self.digest(token) in self.hashes
+
+    @staticmethod
+    def digest(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+
+STATION = web.AppKey("station", Station)
+PAIRING = web.AppKey("pairing", Pairing)
+PHONES = web.AppKey("phones", set)
+WATCHERS = web.AppKey("watchers", set)  # phones showing the waterfall
+HTTPS_FOLDER = web.AppKey("https_folder", object)
+
+
+def same_origin(request):
+    origin = request.headers.get("Origin")
+    return bool(origin) and urlsplit(origin).netloc == request.host
+
+
+def page(name):
+    async def show(_request):
+        return web.FileResponse(folders.CODE / "web" / name, headers={
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'"})
+    return show
+
+
+async def authority(request):
+    """The certificate a phone has to trust. It is public; the key never leaves the PC."""
+    path = request.app[HTTPS_FOLDER] / certificate.AUTHORITY_CERTIFICATE
+    if not path.exists():
+        raise web.HTTPNotFound(text="HTTPS isn't running. The log on the PC says why.")
+    return web.Response(body=path.read_bytes(), content_type="application/x-x509-ca-cert", headers={
+        "Content-Disposition": 'attachment; filename="wsjtx-remote.crt"'})
+
+
+async def manifest(_request):
+    """Lets Android install the page as an app, once it is served over HTTPS."""
+    return web.json_response({
+        "name": "WSJT-X Remote", "short_name": "WSJT-X", "start_url": "/", "scope": "/",
+        "display": "standalone", "background_color": "#11161c", "theme_color": "#11161c",
+        "icons": [{"src": f"/static/icon-{size}.png", "sizes": f"{size}x{size}",
+                   "type": "image/png", "purpose": purpose}
+                  for size in (192, 512) for purpose in ("any", "maskable")],
+    }, content_type="application/manifest+json")
+
+
+async def pair(request):
+    if not same_origin(request):
+        raise web.HTTPForbidden()
+    try:
+        code = str((await request.json())["code"])
+    except (ValueError, KeyError, TypeError):
+        raise web.HTTPBadRequest() from None
+    await asyncio.sleep(0.5)
+    token = request.app[PAIRING].pair(code)
+    if token is None:
+        raise web.HTTPForbidden()
+    log.info("Paired a phone at %s", request.remote, extra=SHOW)
+    response = web.json_response({})
+    # Judged by the page's address, as HTTPS may end at a proxy on this PC, such as Tailscale.
+    secure = request.headers["Origin"].startswith("https:")
+    response.set_cookie(SECURE_COOKIE if secure else COOKIE, token, max_age=365 * 86400,
+                        httponly=True, samesite="Strict", secure=secure)
+    return response
+
+
+async def phone(request):
+    """The live connection to one phone."""
+    if not same_origin(request):
+        raise web.HTTPForbidden()
+    socket_ = web.WebSocketResponse(heartbeat=10, max_msg_size=4096, timeout=1)
+    await socket_.prepare(request)
+    if not any(request.app[PAIRING].knows(request.cookies.get(name))
+               for name in (SECURE_COOKIE, COOKIE)):
+        await socket_.close(code=4401, message=b"pair first")
+        return socket_
+    station = request.app[STATION]
+    phones = request.app[PHONES]
+    actions = set()
+    phones.add(socket_)
+    station.phone_joined()
+    try:
+        await socket_.send_json(station.snapshot())
+        async for message in socket_:
+            if message.type == WSMsgType.TEXT and message.data in ("waterfall on", "waterfall off"):
+                request.app[WATCHERS].discard(socket_)
+                if message.data == "waterfall on":
+                    await socket_.send_bytes(station.waterfall.history())
+                    request.app[WATCHERS].add(socket_)
+            elif message.type == WSMsgType.TEXT:
+                # Runs alongside this loop, so Stop is read even during a slow action.
+                task = asyncio.create_task(act(station, socket_, message.data))
+                actions.add(task)
+                task.add_done_callback(actions.discard)
+    finally:
+        phones.discard(socket_)
+        request.app[WATCHERS].discard(socket_)
+        station.phone_left()
+    return socket_
+
+
+async def act(station, socket_, text):
+    try:
+        request = json.loads(text)
+        name, argument = request["action"], request.get("argument", "")
+        if name not in ("halt", "answer", "cq", "band", "tx", "rx", "clear", "hold"):
+            raise ValueError
+        if not isinstance(argument, str):
+            raise ValueError
+        if name in ("tx", "rx") and not (argument.isascii() and argument.isdigit()):
+            raise ValueError
+        if name == "band" and argument not in Screen.BANDS:
+            raise ValueError
+        station.auto_clear = request.get("auto_clear") is True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return
+    try:
+        result = {"type": "result", "ok": True, "text": await station.act(name, argument)}
+    except Refused as error:
+        result = {"type": "result", "ok": False, "text": str(error)}
+    log.info("%s %s: %s", name, argument, result["text"])
+    try:
+        await socket_.send_json(result)
+    except ConnectionError:
+        pass  # the phone left before the answer
+
+
+async def broadcast(app):
+    """Send the state to every phone shortly after it changes."""
+    station = app[STATION]
+    while True:
+        try:
+            await asyncio.wait_for(station.changed.wait(), 5)
+        except asyncio.TimeoutError:
+            pass  # refresh anyway, so stations that stopped calling drop off
+        await asyncio.sleep(0.15)  # decodes arrive in bursts
+        station.changed.clear()
+        state = station.snapshot()
+        for socket_ in list(app[PHONES]):
+            try:
+                await asyncio.wait_for(socket_.send_json(state), 2)
+            except (ConnectionError, asyncio.TimeoutError):
+                app[PHONES].discard(socket_)
+
+
+async def show_waterfall(app, rows):
+    """Pass each new waterfall row to the phones that are showing it."""
+    while True:
+        row = await rows.get()
+        for socket_ in list(app[WATCHERS]):
+            try:
+                await asyncio.wait_for(socket_.send_bytes(row), 1)
+            except (ConnectionError, asyncio.TimeoutError):
+                app[WATCHERS].discard(socket_)
+
+
+def start_listening(station, rows):
+    """Listen to the radio's audio on a thread. Returns the Listener."""
+    loop = asyncio.get_running_loop()
+
+    def pass_on(work, *args):
+        try:
+            loop.call_soon_threadsafe(work, *args)
+        except RuntimeError:
+            pass  # shutting down
+
+    def on_problem(text):
+        station.sound_problem = text
+        station.changed.set()
+
+    station.waterfall.on_row = lambda row: pass_on(rows.put_nowait, row)
+    listener = spectrum.Listener(
+        station.waterfall, client_id=lambda: station.client_id if station.addr else "",
+        transmitting=lambda: bool(station.status.get("transmitting")),
+        on_problem=lambda text: pass_on(on_problem, text))
+    threading.Thread(target=listener.run, daemon=True).start()
+    return listener
+
+
+def listen(sock, loop, station):
+    """Read datagrams on a thread and hand them to the event loop."""
+    while True:
+        try:
+            data, addr = sock.recvfrom(65535)
+        except ConnectionResetError:  # Windows: an earlier send found no listener
+            continue
+        except OSError:
+            return
+        try:
+            loop.call_soon_threadsafe(station.on_datagram, data, addr)
+        except RuntimeError:
+            return  # shutting down
+
+
+def make_app(sock, make_screen, token_file):
+    app = web.Application(client_max_size=4096)
+    app[HTTPS_FOLDER] = token_file.parent / "https"
+
+    async def lifetime(app):
+        station = app[STATION] = Station(sock, make_screen)
+        app[PAIRING] = Pairing(token_file)
+        app[PHONES] = set()
+        app[WATCHERS] = set()
+        rows = asyncio.Queue()
+        listener = start_listening(station, rows)
+        threading.Thread(target=listen, args=(sock, asyncio.get_running_loop(), station),
+                         daemon=True).start()
+        tasks = [asyncio.create_task(work) for work in
+                 (broadcast(app), station.watch(), station.keep_list(), station.keep_going(),
+                  station.keep_worked(),
+                  station.accept_logs(), show_waterfall(app, rows))]
+        yield
+        listener.stop()
+        if station.phone_started_tx:
+            try:
+                await station.halt()
+            except Refused as error:
+                log.error("%s", error)
+        for task in tasks:
+            task.cancel()
+        sock.close()
+
+    async def close_phones(app):
+        await asyncio.gather(*(socket_.close(code=4000, message=b"helper stopped")
+                               for socket_ in list(app[PHONES])), return_exceptions=True)
+
+    async def always_recheck(_request, response):
+        response.headers["Cache-Control"] = "no-cache"  # so phones pick up a new version
+
+    app.on_response_prepare.append(always_recheck)
+    app.cleanup_ctx.append(lifetime)
+    app.on_shutdown.append(close_phones)
+    app.add_routes([
+        web.get("/", page("index.html")), web.get("/install", page("install.html")),
+        web.get("/certificate", authority), web.get("/manifest.webmanifest", manifest),
+        web.post("/pair", pair), web.get("/ws", phone),
+        web.static("/static", folders.CODE / "web")])
+    return app
+
+
+def install_missing():
+    """The waterfall and HTTPS need a few more packages. Install them the first time."""
+    if folders.PACKAGED or all(importlib.util.find_spec(name) for name in ("numpy", "sounddevice", "cryptography")):
+        return
+    print("\n  Installing what the waterfall and HTTPS need. This happens once and can take a minute.", flush=True)
+    result = subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+                             "-q", "-r", str(folders.CODE / "requirements.txt")], check=False)
+    if result.returncode:
+        print("  That didn't work. The rest will still run.", flush=True)
+    importlib.invalidate_caches()
+    importlib.reload(spectrum)  # finds numpy this time
+
+
+def lan_address():
+    """This PC's address on the home network. Sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return "127.0.0.1"
+
+
+def stop_tx_if_window_closes(station):
+    """Closing the console window kills this program at once, so stop transmitting first."""
+    if sys.platform != "win32":
+        return None
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+    def on_console_event(event):
+        if event in (2, 5, 6) and station.phone_started_tx:  # close, log off, shut down
+            try:
+                station.send_halt()
+            except Refused:
+                pass
+        return 0  # let Windows carry on
+
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(on_console_event, 1)
+    return on_console_event
+
+
+async def serve_https(runner, address, port):
+    """Also serve the page over HTTPS. Returns False, with the reason logged, if that fails."""
+    try:
+        context = certificate.server_context(runner.app[HTTPS_FOLDER], address)
+        await web.TCPSite(runner, "0.0.0.0", port, ssl_context=context).start()
+        return True
+    except ImportError:
+        log.warning("No HTTPS: the cryptography package is not installed")
+    except (OSError, ValueError) as error:
+        log.warning("No HTTPS: %s", error)
+    return False
+
+
+async def serve(app, port, on_ready):
+    """Serve until cancelled. Calls on_ready(app, addresses) once phones can connect."""
+    # The phone page reconnects by itself, so don't linger over open connections.
+    runner = web.AppRunner(app, shutdown_timeout=1)
+    try:
+        await runner.setup()
+        address = lan_address()
+        await web.TCPSite(runner, "0.0.0.0", port).start()
+        addresses = {"page": f"http://{address}:{port}"}
+        if await serve_https(runner, address, port + 1):
+            addresses["app"] = f"https://{address}:{port + 1}"
+            addresses["install"] = f"http://{address}:{port}/install"
+        on_ready(app, addresses)
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
+
+
+def run(args, on_ready):
+    """Serve until told to stop. Returns what went wrong, or None."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind(("127.0.0.1", args.wsjtx_port))
+    except OSError as error:
+        log.info("Could not listen on UDP port %d: %s", args.wsjtx_port, error)
+        return ("The remote is already running, or another program is listening to WSJT-X"
+                f" (UDP port {args.wsjtx_port}). Close that one first.")
+    try:
+        app = make_app(sock, Screen, folders.private() / "paired_phones.json")
+        asyncio.run(serve(app, args.port, on_ready))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        log.info("Stopped")
+    except OSError as error:
+        log.info("Could not serve on port %d: %s", args.port, error)
+        return f"Could not serve the phone page on port {args.port}: {error}"
+    except Exception:
+        log.exception("The helper stopped because of a fault")
+        return f"The remote stopped because of a fault. The details are in {folders.private() / LOG_NAME}"
+    return None
+
+
+# --- Running in a console window ---
+
+def set_up_window():
+    """Name the console window, and stop a stray click in it from freezing the helper."""
+    if sys.platform != "win32":
+        return
+    kernel32 = ctypes.windll.kernel32
+    kernel32.SetConsoleTitleW("Phone remote for WSJT-X")
+    kernel32.GetStdHandle.restype = ctypes.c_void_p
+    keyboard, mode = ctypes.c_void_p(kernel32.GetStdHandle(-10)), ctypes.c_uint()
+    if kernel32.GetConsoleMode(keyboard, ctypes.byref(mode)):
+        # With Quick Edit on, a click selects text and Windows holds up every program that
+        # prints until the selection ends. Stop Tx from the phone would wait too.
+        kernel32.SetConsoleMode(keyboard, (mode.value & ~0x40) | 0x80)
+
+
+class WindowLines(logging.Formatter):
+    """Short lines for the window. The log file has the dates and the details of errors."""
+
+    def format(self, record):
+        return f"  {self.formatTime(record, '%H:%M')}  {record.getMessage()}"
+
+
+def start_logging(*handlers):
+    """Log to a file, and to any handlers given."""
+    file = logging.handlers.RotatingFileHandler(
+        folders.private() / LOG_NAME, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    file.setFormatter(logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S"))
+    logging.basicConfig(level=logging.INFO, handlers=[file, *handlers])
+    for noisy in ("aiohttp.access", "comtypes"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def window_handler():
+    window = logging.StreamHandler(sys.stdout)
+    window.setFormatter(WindowLines())
+    window.addFilter(lambda record: record.levelno >= logging.WARNING or hasattr(record, "show"))
+    return window
+
+
+def parse_arguments(parser):
+    parser.add_argument("--port", type=int, default=8073, help="port for the phone page")
+    parser.add_argument("--wsjtx-port", type=int, default=2237, help="WSJT-X's UDP Server port")
+    return parser.parse_args()
+
+
+def main():
+    args = parse_arguments(argparse.ArgumentParser(description="WSJT-X phone remote"))
+    set_up_window()
+    start_logging(window_handler())
+    install_missing()
+    handlers = []
+
+    def on_ready(app, addresses):
+        handlers.append(stop_tx_if_window_closes(app[STATION]))  # must be kept, or Windows calls freed memory
+        print("\n  Phone remote for WSJT-X\n")
+        if "app" in addresses:
+            print(f"  App on your phone    {addresses['app']}")
+            print(f"  Set up the app       {addresses['install']}")
+        print(f"  In a phone browser   {addresses['page']}")
+        print(f"  Pairing code: {app[PAIRING].code}  (only a new phone needs it)")
+        print("\n  Leave this window open. To stop, press Ctrl+C or close it.\n", flush=True)
+
+    problem = run(args, on_ready)
+    if problem:
+        sys.exit(f"\n  {problem}")
+    print("\n  Stopped. Transmit is off if the phone had turned it on.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
