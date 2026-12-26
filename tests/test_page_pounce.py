@@ -69,7 +69,7 @@ async def main():
         f.status()
         f.dec("K3CPK 3Y0J -19", -16, ago=-45)
         await pg.wait_for_selector('#card-title:text-is("3Y0J answered you")')
-        assert not await pg.is_visible("#hunt")
+        assert not await pg.is_visible("#hunt") and f.en
         await pg.screenshot(path=fake.OUT + "/answered.png")
         await pg.click("#halt")
         await pg.wait_for_selector("#hunt-form", state="visible")

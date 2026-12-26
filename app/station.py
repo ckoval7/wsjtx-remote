@@ -520,6 +520,7 @@ class Station:
         self.changed.set()
         if unanswered:
             await self.stop_tx()
+            self.stage = ""
         return f"No longer after {call}"
 
     def end_hunt(self, why):
@@ -548,7 +549,7 @@ class Station:
                 self.send_halt()
                 await self.wait_for(lambda _: not self.busy(), 4)
                 return
-            if not target.is_free() or target.parity == target.called_parity:
+            if not target.is_free() or self.stage == "answered" or target.parity == target.called_parity:
                 target.free_until = 0.0  # WSJT-X is on it already
                 return
         elif target.calling:

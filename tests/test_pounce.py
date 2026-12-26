@@ -1,12 +1,20 @@
 """Following a hard-to-get station, and calling it as soon as it is free."""
 import asyncio
+import time
 import traceback
 
 import fake
 import station
-from rig import S, rig
+import rig as rigs
+from rig import S
 
 ME, DX = "K3CPK", "3Y0J"
+
+
+async def rig():
+    f, st = await rigs.rig()
+    f.now = time.time()
+    return f, st
 
 
 async def hunting():
@@ -97,6 +105,15 @@ async def answers_late():
     f.dec(f"CQ {DX} JD15", ago=-45)
     await S(1)
     assert replies(f) == n and not f.en, "called a station it had worked"
+
+
+async def answers_us():
+    """WSJT-X carries on by itself. The odd period here must not restart the contact."""
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"{ME} {DX} -15", ago=0)
+    await S(0.8)
+    assert f.en and st.stage == "answered" and replies(f) == 1 and 8 not in f.got
 
 
 async def moved_period():
@@ -240,7 +257,7 @@ async def band_change():
     assert st.hunt is None and "band" in st.alert["text"]
 
 
-TESTS = (each_sign_off, holds_off, several_at_once, answers_late, moved_period, stop, stop_while_pouncing,
+TESTS = (each_sign_off, holds_off, several_at_once, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
          stop_on_pc, watchdog, no_phone, faded, in_a_contact, while_calling_cq, give_up, band_change)
 
 
