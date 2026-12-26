@@ -40,9 +40,9 @@ From source, the private files stay in `app`, and `.gitignore` keeps them out of
     python tests/run.py
 
 The tests use a simulated WSJT-X and never touch a radio. They need Linux with Google Chrome,
-OpenSSL and `certutil`. GitHub Actions runs them, then builds the exe on Windows and checks that it starts.
-On `main` and version tags it can also sign the exe and send it to VirusTotal:
-see [docs/signing.md](docs/signing.md) to set that up.
+OpenSSL and `certutil`. GitHub Actions runs them on each pull request. On `main` and version tags it also builds the exe on
+Windows, checks that it starts, signs it and sends it to VirusTotal ([docs/signing.md](docs/signing.md)).
+To try an exe from another branch, start the Build workflow by hand on the Actions page.
 
 To publish a release, set the version in `app/version.py`, merge that to `main`, then tag it:
 
