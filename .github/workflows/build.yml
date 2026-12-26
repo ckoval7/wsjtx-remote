@@ -19,7 +19,6 @@ jobs:
       - run: python tests/run.py
 
   exe:
-    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
