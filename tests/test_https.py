@@ -82,12 +82,15 @@ async def main():
             env = {**os.environ, "HOME": home}
             args = ["--no-proxy-server", "--host-rules=MAP 10.99.0.9 127.0.0.1"]
             b = await pw.chromium.launch(executable_path="/usr/bin/google-chrome", env=env, args=args)
-            pg = await b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+            # In its own tab: Chrome's error page loads late and would interrupt the next goto.
+            probe = await b.new_page()
             try:
-                await pg.goto(S)
+                await probe.goto(S)
                 assert 0, "untrusted page opened"
             except Exception as e:
                 assert "ERR_CERT_AUTHORITY_INVALID" in str(e), e
+            await probe.close()
+            pg = await b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
             await pg.goto(H + "/install")
             href = await pg.get_attribute("#secure", "href")
             assert href == S + "/", href
