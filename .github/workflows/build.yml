@@ -2,9 +2,6 @@ name: Build
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
 
 permissions:
   contents: read
@@ -35,8 +32,8 @@ jobs:
       - run: pyinstaller --noconfirm wsjtx-remote.spec
       - name: Check that the exe runs
         run: ./tests/check-exe.ps1 "dist/WSJT-X Remote.exe"
-      # The signing step goes here, after the check and before the upload. Keep its secrets out of
-      # pull request builds: run it only when github.ref is a tag or main.
+      # The signing step goes here, after the check and before the upload. Sign only
+      # tags and main, so that a branch under test can't produce a signed exe.
       - uses: actions/upload-artifact@v7
         with:
           name: WSJT-X-Remote-unsigned
