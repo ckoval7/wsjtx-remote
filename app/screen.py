@@ -28,6 +28,7 @@ class Screen:
         import uiautomation  # starts COM on this thread
         self.auto = uiautomation
         self.controls = {}
+        self.deadline = float("inf")  # when whoever asked for the press stops waiting
 
     def windows(self):
         """WSJT-X windows. Windows may list a dialog on its own or inside its owner."""
@@ -63,6 +64,8 @@ class Screen:
                 self.find_controls()
             if name not in self.controls:
                 raise ScreenError(missing)
+            if time.monotonic() > self.deadline:
+                raise ScreenError("Windows on the PC took too long to answer")
             try:
                 return action(self.controls[name])
             except ScreenError:

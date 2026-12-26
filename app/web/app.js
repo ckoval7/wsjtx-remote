@@ -5,6 +5,13 @@ let socket = null;
 let state = null;
 let clockSkew = 0; // PC clock minus phone clock, in seconds
 let stopped = false; // the helper said goodbye
+let lastHeard = 0; // when anything last arrived, by the phone's own steady clock
+let retry = 0;
+let giveUp = 0; // the timer that shows a lost connection
+let whyLost = "";
+let openedAt = 0;
+let waitingFor = 0; // when an action was sent, until the PC answers
+let stopAsked = 0; // when Stop was pressed, until the PC answers it
 let lastAlert = null;
 let shownLayout = "";
 let layoutChangedAt = 0;
@@ -19,16 +26,31 @@ function el(tag, text, className) {
 }
 
 function connect() {
-  socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  socket.binaryType = "arraybuffer";
-  socket.onopen = watchWaterfall;
-  socket.onmessage = (event) => {
+  clearTimeout(retry);
+  retry = 0;
+  const mine = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  socket = mine;
+  lastHeard = performance.now();
+  mine.binaryType = "arraybuffer";
+  mine.onopen = () => {
+    if (socket !== mine) return;
+    openedAt = performance.now();
+    if (whyLost) mine.send(`back ${whyLost}`); // for the log on the PC
+    whyLost = "";
+    if (stopAsked) send("halt"); // first, as it may not have got through before
+    watchWaterfall();
+  };
+  mine.onmessage = (event) => {
+    if (socket !== mine) return;
+    lastHeard = performance.now();
     if (event.data instanceof ArrayBuffer) {
       drawRows(new Uint8Array(event.data));
       return;
     }
     const message = JSON.parse(event.data);
     if (message.type === "state") {
+      clearTimeout(giveUp);
+      giveUp = 0;
       state = message;
       clockSkew = message.now - Date.now() / 1000;
       $("pair").hidden = true;
@@ -38,31 +60,89 @@ function connect() {
       checkAlert();
     } else {
       if (!message.ok) wanted = null;
+      if (message.action === "halt") stopAsked = 0;
+      waitingFor = 0;
       showResult(message.text, message.ok);
     }
   };
-  socket.onclose = (event) => {
-    state = null;
-    stopped = event.code === 4000;
-    if (event.code === 4401) {
-      $("main").hidden = true;
-      $("pair").hidden = false;
-      $("code").focus();
-      return;
-    }
-    $("main").hidden = false;
-    render();
-    setTimeout(connect, 1500);
+  mine.onclose = (event) => {
+    if (socket === mine) lost(event.code, `closed with code ${event.code}`);
   };
 }
 
+function lost(code, why) {
+  socket = null;
+  whyLost = whyLost || `${why}, page ${document.hidden ? "hidden" : "showing"}`;
+  stopped = code === 4000;
+  if (code === 4401) {
+    clearTimeout(giveUp);
+    giveUp = 0;
+    whyLost = "";
+    state = null;
+    $("main").hidden = true;
+    $("pair").hidden = false;
+    $("code").focus();
+    return;
+  }
+  $("main").hidden = false;
+  const showLost = () => {
+    state = null;
+    render();
+  };
+  // A short drop mends itself, so keep the list on show for a moment.
+  if (stopped || !state) showLost();
+  else {
+    if (!giveUp) giveUp = setTimeout(showLost, 3000);
+    render(); // the controls go dead at once
+  }
+  retry = setTimeout(connect, giveUp ? 300 : 1500);
+}
+
+// The PC sends something at least every 5 seconds. A phone can take minutes to notice by itself
+// that a connection has died, and would show old news until then.
+function checkConnection() {
+  const now = performance.now();
+  if (stopAsked && now - stopAsked > 15000) {
+    stopAsked = 0;
+    showResult("Can't reach the PC. Use Halt Tx in WSJT-X", false);
+  }
+  if (waitingFor && now - waitingFor > 25000) {
+    waitingFor = 0;
+    showResult("The PC didn't answer", false);
+  }
+  if (!socket) return;
+  if (now - lastHeard > 12000) drop("heard nothing for 12 s");
+  // The PC answers Stop within 4 seconds, so the connection must be dead.
+  else if (stopAsked && now - Math.max(stopAsked, openedAt) > 5000) drop("no answer to Stop");
+}
+
+function drop(why) {
+  const dead = socket;
+  lost(0, why);
+  dead.close();
+}
+
+const isOpen = () => Boolean(socket) && socket.readyState === WebSocket.OPEN;
+
+function send(action, argument) {
+  socket.send(JSON.stringify({ action, argument, auto_clear: $("auto-clear").checked }));
+}
+
 function act(action, argument) {
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
+  if (action === "halt") {
+    stopAsked = performance.now();
+    showResult("Stopping…", true);
+    if (isOpen()) send("halt");
+    else if (!socket) connect(); // it is sent as soon as the PC can be reached
+    return;
+  }
+  if (!isOpen()) {
     showResult("Not connected to the PC", false);
     return;
   }
-  showResult(action === "halt" ? "Stopping…" : "Sending…", true);
-  socket.send(JSON.stringify({ action, argument, auto_clear: $("auto-clear").checked }));
+  waitingFor = performance.now();
+  showResult("Sending…", true);
+  send(action, argument);
 }
 
 function showResult(text, ok) {
@@ -156,9 +236,9 @@ function render() {
       : "Lost the connection to the PC. Trying again\u2026";
   $("freq").textContent = s ? (s.freq / 1e6).toFixed(3) : "--";
   $("mode").textContent = s ? `MHz ${s.mode}` : "";
-  $("radio").textContent = !s ? "Offline" : s.transmitting ? "Transmitting" : s.tx_enabled ? "Tx ready" : "Receiving";
-  $("radio").className = !s ? "" : s.transmitting ? "tx" : s.tx_enabled ? "armed" : "";
-  $("cq").disabled = $("band").disabled = !online;
+  $("radio").textContent = !s ? "Offline" : !isOpen() ? "Reconnecting" : s.transmitting ? "Transmitting" : s.tx_enabled ? "Tx ready" : "Receiving";
+  $("radio").className = !s || !isOpen() ? "" : s.transmitting ? "tx" : s.tx_enabled ? "armed" : "";
+  $("cq").disabled = $("band").disabled = !online || !isOpen();
 
   showTuning(s);
   const stage = online ? state.stage : "";
@@ -262,7 +342,7 @@ function drawRows(levels) {
 function showTuning(s) {
   $("tx-shown").textContent = s ? `Tx ${s.tx_offset}` : "Tx --";
   $("rx-shown").textContent = s ? `Rx ${s.rx_offset}` : "Rx --";
-  for (const node of $("tune").querySelectorAll("button, input:not(#auto-clear)")) node.disabled = !s;
+  for (const node of $("tune").querySelectorAll("button, input:not(#auto-clear)")) node.disabled = !s || !isOpen();
   if (!s || $("tune").hidden) return;
   for (const which of ["tx", "rx"]) {
     const mark = $(`${which}-mark`);
@@ -363,6 +443,11 @@ async function stayAwake() {
   }
 }
 document.addEventListener("visibilitychange", () => {
+  touching = false; // a touch that was under way never ends here
+  if (!document.hidden) {
+    if (socket) checkConnection();
+    else if (retry) connect();
+  }
   stayAwake();
   watchWaterfall();
 });
@@ -437,5 +522,6 @@ for (const type of ["pointerup", "pointercancel"]) {
   }, 50));
 }
 setInterval(tick, 200);
+setInterval(checkConnection, 1000);
 openTuning(localStorage.getItem("tuning") === "open");
 connect();

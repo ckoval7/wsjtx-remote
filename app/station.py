@@ -30,7 +30,8 @@ class Station:
     REPEAT_WITHIN = 900  # seconds after logging in which a repeated R-report is the same contact
     CALLER_STAYS = 70  # seconds a station that called us stays listed
     LOG_GRACE = 6  # seconds to let the log finish before calling the next station
-    ABANDONED_AFTER = 30  # seconds without a phone before its transmission is stopped
+    SCREEN_LIMIT = 15  # seconds to wait for a button press; the first one searches WSJT-X's window
+    ABANDONED_AFTER = 22  # seconds without a phone before its transmission is stopped
 
     def __init__(self, sock, make_screen):
         self.sock = sock
@@ -329,13 +330,23 @@ class Station:
         return True
 
     async def on_screen(self, method, *args):
-        """Run a Screen method on its own thread."""
+        """Run a Screen method on its own thread.
+
+        Windows can keep it waiting for a program that has frozen. Give up then, and don't let
+        it press anything once it gets through."""
+        deadline = time.monotonic() + self.SCREEN_LIMIT
+
         def work():
             if self.screen is None:
                 self.screen = self.make_screen()
+            self.screen.deadline = deadline
             return getattr(self.screen, method)(*args)
         try:
-            return await asyncio.get_running_loop().run_in_executor(self.screen_thread, work)
+            return await asyncio.wait_for(
+                asyncio.get_running_loop().run_in_executor(self.screen_thread, work), self.SCREEN_LIMIT)
+        except asyncio.TimeoutError:
+            log.warning("Windows took over %d s for %s", self.SCREEN_LIMIT, method)
+            raise Refused("Windows on the PC isn't responding, so nothing was pressed") from None
         except ScreenError as error:
             raise Refused(str(error)) from error
         except Exception as error:
