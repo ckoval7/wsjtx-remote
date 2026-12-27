@@ -85,6 +85,62 @@ async def several_at_once():
     assert f.en and st.hunt.calling and 8 not in f.got
 
 
+async def tries_others():
+    """It calls one station after another, and nobody answers it. As K7LNY did on 2026-12-27."""
+    f, st = await hunting()
+    f.dec(f"KT4GH {DX} JD15", ago=30)
+    f.dec(f"KT4GH {DX} JD15", ago=30)  # the same call, decoded twice
+    await S(1)
+    hunted = st.snapshot()["hunt"]
+    assert replies(f) == 0 and hunted["trying"] == "KT4GH" and hunted["tries"] == 1, "gave it no time"
+    f.dec(f"W6NJB {DX} JD15", ago=0)
+    await S(1.6)
+    assert f.dx == DX and f.en and st.hunt.calling and replies(f) == 1
+    f.dec(f"W6NJB {DX} JD15", ago=-30)
+    await S(1)
+    assert f.en and st.hunt.calling and replies(f) == 1 and 8 not in f.got
+    f.dec(f"W6NJB {DX} R-12", ago=-60)  # W6NJB answered, in a period when we were sending
+    await S(1.6)
+    assert not f.en and st.hunt and st.snapshot()["hunt"]["working"] == "W6NJB"
+
+
+async def tries_and_is_answered():
+    """We heard the answer, so a repeated call only means that the station didn't."""
+    f, st = await hunting()
+    f.dec(f"W6NJB {DX} JD15", ago=30)
+    f.dec(f"{DX} W6NJB -12", ago=15)
+    f.dec(f"W6NJB {DX} JD15", ago=0)
+    await S(1.2)
+    assert replies(f) == 0 and st.snapshot()["hunt"]["working"] == "W6NJB"
+
+
+async def tries_before_pounce():
+    """The calls it made before the tap on Pounce count too."""
+    f, st = await rig()
+    f.dec(f"KT4GH {DX} JD15", ago=30)
+    f.dec(f"W6NJB {DX} JD15", ago=0)
+    await S(0.6)
+    assert DX not in [d["call"] for d in st.snapshot()["stations"]]
+    await st.act("hunt", DX)
+    await S(1.6)
+    assert f.dx == DX and f.en and st.hunt.calling
+
+
+async def wsjtx_yields():
+    """WSJT-X stops by itself when the station calls someone else on our frequency."""
+    f, st = await hunting()
+    f.dec(f"KT4GH {DX} JD15", ago=30)
+    f.dec(f"W6NJB {DX} JD15", ago=0)
+    await S(1.6)
+    assert f.en and replies(f) == 1
+    f.dec(f"W6NJB {DX} JD15", ago=-30)
+    await S(0.5)
+    f.en = False
+    f.status()
+    await S(1.6)
+    assert st.hunt and f.en and replies(f) == 2
+
+
 async def answers_late():
     """It answers after we have stopped calling."""
     f, st = await hunting()
@@ -259,7 +315,8 @@ async def band_change():
     assert st.hunt is None and "band" in st.alert["text"]
 
 
-TESTS = (each_sign_off, holds_off, several_at_once, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
+TESTS = (each_sign_off, holds_off, several_at_once, tries_others,
+         tries_and_is_answered, tries_before_pounce, wsjtx_yields, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
          stop_on_pc, watchdog, no_phone, faded, in_a_contact, while_calling_cq, give_up, band_change)
 
 
