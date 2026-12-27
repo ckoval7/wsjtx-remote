@@ -129,14 +129,7 @@ async def page():
         calls = lambda i: pg.eval_on_selector_all(f"#{i} b", "x=>x.map(e=>e.textContent)")
         assert await calls("cqs") == ["K8KK", "KO1U"] and await calls("me") == ["W2OLD"]
         assert "worked before" in await pg.text_content("#me small")
-        assert await pg.text_content("#show-worked") == "2 worked hidden"
         await pg.screenshot(path=fake.OUT + "/k1.png")
-        await pg.click("#show-worked")
-        await S(0.4)
-        assert await calls("cqs") == ["N9EP", "K8KK", "W1OLD", "KO1U"]
-        await pg.screenshot(path=fake.OUT + "/k2.png")
-        await pg.click("#show-worked")
-        await S(0.4)
         f.raw(12, fake.t("<call:4>K8KK <mode:3>FT8 <band:3>40m <EOR>"))
         await S(0.3)
         f.dec("CQ K8KK EN81", 3)

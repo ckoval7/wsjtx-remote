@@ -16,8 +16,7 @@ shows who is calling CQ, and a tap answers them. WSJT-X still runs the contact a
 
 - **Answer stations.** The list shows only stations you can call now: those sending CQ, or RR73 at the end of a
   contact. The strongest come first, each with its country or US state, distance and bearing.
-- **Skip the ones you have.** Stations already in your WSJT-X log on this band are left out of the list. When that
-  hides any, a button above the list says how many, such as **1 worked hidden**. Tap it to show them.
+- **Skip the ones you have.** Stations already in your WSJT-X log on this band are left out of the list.
 - **Call CQ** and pick from whoever answers. The phone buzzes and beeps when someone calls you.
 - **Line up the next contact.** Tap a station during a contact and it is called when that one ends.
 - **Pounce on a busy station.** The app waits until it is free, then calls it. [More on this below](#pounce).

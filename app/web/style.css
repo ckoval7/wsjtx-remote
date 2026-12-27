@@ -119,9 +119,6 @@ footer button, footer select { min-height: 54px; background: var(--bg); }
 #app-setup button { width: 100%; }
 #app-setup a { color: var(--dim); }
 
-#cqs-head { display: flex; justify-content: space-between; align-items: end; min-height: 48px; }
-#show-worked { min-height: 40px; margin-bottom: 4px; padding: 0 12px; font-size: 14px; color: var(--dim);
-  background: none; white-space: nowrap; }
 #log-problem { color: var(--wait); font-size: 14px; margin: 0 0 6px; }
 #log-problem:empty { display: none; }
 
