@@ -41,8 +41,8 @@ Contacts are logged without another tap: when WSJT-X opens its Log QSO window, t
    Leave the UDP server at 127.0.0.1, port 2237. In the View menu, turn on **Band Buttons** if you want to
    change band from the phone.
 2. **Get the app.** Download `WSJT-X-Remote.exe` from the
-   [Releases page](https://github.com/ckoval7/wsjtx-remote/releases) and run it. There is no installer. If no
-   release is listed yet, you can [run it from source](docs/development.md#run-it-from-source).
+   [Releases page](https://github.com/ckoval7/wsjtx-remote/releases) and run it. There is no installer. You can
+   also [run it from source](docs/development.md#run-it-from-source).
 3. **Check the tray icon.** It is grey until the app hears WSJT-X, then turns to colour. If Windows Firewall
    asks, allow the app on private networks.
 4. **Pair your phone.** A window on the PC shows an address and a 6-digit code. Open the address on the phone
