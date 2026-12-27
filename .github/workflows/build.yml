@@ -156,7 +156,7 @@ jobs:
           hash=$(sha256sum WSJT-X-Remote.exe | cut -d " " -f 1)
           {
             echo "Download **WSJT-X-Remote.exe** below and run it on the Windows PC that runs WSJT-X."
-            echo "The [README](https://github.com/$GH_REPO/blob/$TAG/README.md#use-it) has the setup."
+            echo "The [README](https://github.com/$GH_REPO/blob/$TAG/README.md#get-started) has the setup."
             echo
             echo "The exe is signed. [VirusTotal report](https://www.virustotal.com/gui/file/$hash)"
             echo
