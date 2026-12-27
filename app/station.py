@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """What WSJT-X is doing, and the actions the phone can ask for."""
 import asyncio
 import collections

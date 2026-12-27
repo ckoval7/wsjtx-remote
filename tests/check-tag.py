@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Stops a release whose tag doesn't match app/version.py. Usage: check-tag.py v1.2.3"""
 
 import sys

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """A phone on bad Wi-Fi: it has to recover by itself, never look live when it isn't, and Stop has to work."""
 
 import asyncio

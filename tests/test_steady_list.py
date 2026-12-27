@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 import fake  # noqa: F401, puts the app folder on the path
 import types
 

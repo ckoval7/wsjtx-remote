@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """A new version of the exe, run from anywhere, has to keep the phone's certificate and pairing."""
 import fake  # noqa: F401, puts the app folder on the path
 import os

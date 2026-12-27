@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Works out where a station is from its callsign and grid square.
 
 The country comes from AD1C's cty.dat, the file WSJT-X uses too. The US state comes from

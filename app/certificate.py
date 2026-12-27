@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Makes the helper's own HTTPS certificate.
 
 A public certificate needs a public web address, which a PC at home doesn't have. So the

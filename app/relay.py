@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Lets GridTracker, or a similar program, use WSJT-X at the same time as this one.
 
 WSJT-X sends its reports to one address, normally 127.0.0.1. This program listens on exactly

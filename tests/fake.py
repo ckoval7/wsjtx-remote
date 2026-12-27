@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Fake WSJT-X + fake Screen, for tests."""
 
 import socket

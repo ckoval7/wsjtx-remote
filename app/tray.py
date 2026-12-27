@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """The WSJT-X Remote program: runs the helper behind an icon in the system tray."""
 import argparse
 import asyncio

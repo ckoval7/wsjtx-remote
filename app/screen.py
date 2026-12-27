@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Presses WSJT-X's own buttons through Windows UI Automation.
 
 WSJT-X has no network request for Enable Tx, calling CQ, changing band setting the Tx

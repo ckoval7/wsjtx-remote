@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Following one hard-to-get station, to call it whenever it is free."""
 import collections
 import time

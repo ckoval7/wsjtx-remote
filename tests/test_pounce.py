@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Following a hard-to-get station, and calling it as soon as it is free."""
 import asyncio
 import time

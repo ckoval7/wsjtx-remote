@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Reads WSJT-X's own settings file. Never writes to it."""
 import os
 import re

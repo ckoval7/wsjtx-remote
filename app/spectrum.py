@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Listens to the radio's audio for the waterfall, and finds a clear place to transmit.
 
 WSJT-X doesn't share its waterfall, so this opens the same sound input alongside it. It

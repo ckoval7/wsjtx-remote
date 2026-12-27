@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """What the helper prints in its window, and what happens when it can't start."""
 
 import fake

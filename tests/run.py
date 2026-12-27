@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Corey Koval
+# SPDX-License-Identifier: MIT
 """Run every test_*.py side by side. Each one is a script that fails by raising."""
 import subprocess
 import sys
