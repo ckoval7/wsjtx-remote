@@ -48,7 +48,7 @@ class Station:
         self.addr, self.client_id, self.schema, self.last_seen = None, "", 2, 0.0
         self.status = {}
         self.heard = {}  # callsign -> latest decode that is a CQ or calls us
-        self.latest = {}  # callsign -> (decode, who it was sent to, when), whatever it said
+        self.latest = {}  # callsign -> (decode, who it was sent to, when, unanswered calls)
         self.listed = []  # the callers on show; only changes once a burst of decodes ends
         self.list_due = 0.0  # 0 when no redraw is waiting
         self.listed_cycle = 0
@@ -207,6 +207,17 @@ class Station:
         return any(q["call"] == call and q["band"].upper() == band and q["mode"] == mode
                    and time.time() - q["at"] < self.REPEAT_WITHIN for q in self.logged)
 
+    def count_tries(self, sender, to, decode):
+        """How many periods in a row has a station called someone without getting an answer?"""
+        if to == "CQ" or len(decode["message"].split()) != 3 or not places.grid_in(decode["message"]):
+            return 0  # only a call has two callsigns and a grid
+        answer, answered, at, _ = self.latest.get(to, (None, "", 0, 0))
+        if (answered == sender and not answer["message"].endswith(hunt.SIGN_OFFS)
+                and time.time() - at < 2.5 * wsjtx.period_seconds(self.status.get("mode"))):
+            return 0  # it has been answered, and may just not have heard it
+        before, _, _, tries = self.latest.get(sender, ({"time_ms": None}, "", 0, 0))
+        return max(tries, 1) if before["time_ms"] == decode["time_ms"] else tries + 1
+
     def on_decode(self, decode):
         if not decode["new"]:
             return
@@ -216,7 +227,8 @@ class Station:
         to, sender = wsjtx.parse_message(decode["message"])
         if not sender:
             return
-        self.latest[sender] = decode, to, now
+        tries = self.count_tries(sender, to, decode)
+        self.latest[sender] = decode, to, now, tries
         grid = places.grid_in(decode["message"])
         if grid:
             self.grids.pop(sender, None)
@@ -229,7 +241,7 @@ class Station:
         # RR73 to someone else means that contact is over, so the sender is free to be called.
         finished = not to_me and decode["message"].endswith(" RR73")
         # For the station we are after, any sign-off will do.
-        wanted = bool(self.hunt) and sender == self.hunt.call and self.hunt.on_decode(decode, to, to_me)
+        wanted = bool(self.hunt) and sender == self.hunt.call and self.hunt.on_decode(decode, to, to_me, tries)
         if to == "CQ" or finished or wanted or (to_me and not signing_off):
             self.heard[sender] = {**decode, "to_me": to_me, "at": now}
         else:
@@ -244,7 +256,7 @@ class Station:
         elif sender == dx_call and (to == "CQ" or finished):
             self.notice = ""
         elif sender == dx_call and self.status["tx_enabled"]:
-            self.notice = f"{dx_call} is working {to}"
+            self.notice = f"{dx_call} is {'calling' if tries else 'working'} {to}"
         elif to_me and not signing_off:
             self.raise_alert("called", sender)
 
@@ -283,7 +295,7 @@ class Station:
         for call in [call for call, d in self.heard.items()
                      if now - d["at"] > (self.CALLER_STAYS if d["to_me"] else 2.5 * period)]:
             del self.heard[call]
-        self.latest = {call: d for call, d in self.latest.items() if now - d[2] < 2.5 * period}
+        self.latest = {call: d for call, d in self.latest.items() if now - d[2] < 5 * period}
         self.signals = {f: at for f, at in self.signals.items() if now - at < 2.5 * period}
         shown = {d["call"]: d for d in self.listed}
         listed = []
@@ -503,10 +515,10 @@ class Station:
             await self.stop_hunt()
         if not self.hunt:
             self.hunt = hunt.Hunt(call, self.status["mode"])
-            if call in self.latest:
-                decode, to, at = self.latest[call]
+            decode, to, at, tries = self.latest.get(call, (None, "", 0, 0))
+            if time.time() - at < 2.5 * self.hunt.period:
                 to_me = to == self.status["my_call"]
-                if self.hunt.on_decode(decode, to, to_me):
+                if self.hunt.on_decode(decode, to, to_me, tries):
                     self.heard[call] = {**decode, "to_me": to_me, "at": at}
                 self.hunt.heard_at = at
             log.info("After %s", call)
@@ -553,7 +565,7 @@ class Station:
                 await self.wait_for(lambda _: not self.busy(), 4)
                 return
             if not target.is_free() or self.stage == "answered" or target.parity == target.called_parity:
-                target.free_until = 0.0  # WSJT-X is on it already
+                target.leave_it()
                 return
         elif target.calling:
             # Tx went off, or moved to someone else, and we didn't ask for it.

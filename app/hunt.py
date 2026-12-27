@@ -14,6 +14,8 @@ class Hunt:
 
     SETTLES = 0.6  # seconds for the rest of a period's decodes, as some stations send several at once
 
+    YIELDS = 2  # seconds in which WSJT-X may stop calling it, after a decode
+
     def __init__(self, call, mode):
         self.call = call
         self.period = wsjtx.period_seconds(mode)
@@ -23,25 +25,34 @@ class Hunt:
         self.snr = None
         self.slot = None  # the start time of the period it was last heard in
         self.working = ""  # who it was working in that period, if it wasn't also free
+        self.trying = ""  # who it is calling, if that station hasn't answered it
+        self.tries = 0  # how many periods in a row it has called without an answer
         self.free_until = 0.0
         self.parity = self.called_parity = None  # whether it sends in even or odd periods
+        self.sent_elsewhere = False  # its last message was to someone else
         self.calling = False  # WSJT-X was calling it when last looked at
         self.off_since = 0.0
         self.problem = ""
 
-    def on_decode(self, decode, to, to_me):
-        """Take in something the station sent. Return whether it can be called now."""
+    def on_decode(self, decode, to, to_me, tries):
+        """Take in something the station sent. Return whether it can be called now.
+
+        tries counts its calls in a row, this one included, that nobody has answered."""
         now = time.time()
         message = decode["message"]
         self.lines.append({"sent": False, "text": message, "at": now})
         self.heard, self.heard_at, self.snr = True, now, decode["snr"]
         if decode["time_ms"] != self.slot:
             self.slot, self.working, self.free_until = decode["time_ms"], "", 0.0
+        self.sent_elsewhere = not to_me and to != "CQ"
         self.parity = round(decode["time_ms"] / 1000 / self.period) % 2
         if to_me:
             self.to_me_at = now
+        self.trying, self.tries = to if tries and not to_me else "", tries
         # A 73 to us needs no answer. WSJT-X refuses to reply to one.
         free = not message.endswith(" 73") if to_me else to == "CQ" or message.endswith(SIGN_OFFS)
+        # Its first call may well be answered. After that, it is as good as free.
+        free = free or tries >= 2
         if free:
             self.free()
         elif not to_me and not self.free_until:
@@ -55,6 +66,14 @@ class Hunt:
     def on_sent(self, message):
         self.lines.append({"sent": True, "text": message, "at": time.time()})
 
+    def leave_it(self):
+        """WSJT-X is calling it already, so there is nothing to do.
+
+        WSJT-X can stop by itself when the station sends to someone else near our Tx frequency.
+        That comes just after the decode, so stay ready for it that long."""
+        soon = self.heard_at + self.YIELDS if self.sent_elsewhere else 0.0
+        self.free_until = min(self.free_until, soon)
+
     def is_free(self):
         return time.time() < self.free_until
 
@@ -66,10 +85,11 @@ class Hunt:
         # Once it has answered us, only give up if it has clearly moved on.
         if self.working and now - self.heard_at > self.SETTLES and (
                 not answered or now - self.to_me_at > 5 * self.period):
-            return f"it is working {self.working}"
+            return f"it is {'calling' if self.trying else 'working'} {self.working}"
         return ""
 
     def snapshot(self):
-        return {"call": self.call, "calling": self.calling, "working": self.working, "snr": self.snr,
+        return {"call": self.call, "calling": self.calling, "working": self.working,
+                "trying": self.trying, "tries": self.tries, "snr": self.snr,
                 "heard_at": self.heard_at if self.heard else 0, "lines": list(self.lines),
                 "problem": self.problem}

@@ -254,7 +254,8 @@ function showHuntStatus(hunt) {
   const heard = !hunt.heard_at ? "Not heard yet"
     : `${hunt.snr > 0 ? "+" : ""}${hunt.snr} dB${age > 20 ? `, ${age} s ago` : ""}`;
   $("hunt-status").textContent = hunt.problem
-    || (hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
+    || (hunt.trying ? `Calling ${hunt.trying}${hunt.tries > 1 ? ", no answer" : ""} \u00b7 ${heard}`
+      : hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
 }
 
 function render() {

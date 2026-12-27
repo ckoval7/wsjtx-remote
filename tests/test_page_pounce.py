@@ -55,6 +55,13 @@ async def main():
         assert "Not heard yet" in await pg.inner_text("#hunt-status")
         assert not await pg.is_visible("#hunt-form")
         heights = [await height()]
+        f.dec("KT4GH 3Y0J JD15", -15, ago=30)
+        await pg.wait_for_selector('#hunt-status:text-is("Calling KT4GH \u00b7 -15 dB")')
+        f.dec("W6NJB 3Y0J JD15", -15, ago=15)
+        await pg.wait_for_selector('#hunt-status:text-is("Calling W6NJB, no answer \u00b7 -15 dB")')
+        await pg.wait_for_selector('#hunt-title:text-is("Calling 3Y0J")')
+        assert await pg.evaluate("(p => p.scrollWidth <= p.clientWidth)(document.querySelector('#hunt-status'))")
+        await pg.screenshot(path=fake.OUT + "/trying.png")
         f.dec("W1AW 3Y0J -10", -17)
         await pg.wait_for_selector('#hunt-status:has-text("Working W1AW")')
         await pg.screenshot(path=fake.OUT + "/waiting.png")
