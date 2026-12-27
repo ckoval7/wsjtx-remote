@@ -152,8 +152,6 @@ function showResult(text, ok) {
   $("result").className = ok ? "" : "bad";
 }
 
-const showWorked = () => localStorage.getItem("worked") === "show";
-
 const describe = (station) => station.message
   + (station.worked && !station.missed_rr73 ? " \u00b7 worked before" : "");
 
@@ -299,10 +297,7 @@ function render() {
   const me = stations.filter((d) => d.to_me);
   // Like WSJT-X's "Hide Worked Before". Someone calling you is always shown.
   const everyone = stations.filter((d) => !d.to_me);
-  const worked = everyone.filter((d) => d.worked).length;
-  const cqs = showWorked() ? everyone : everyone.filter((d) => !d.worked);
-  $("show-worked").hidden = !worked && !showWorked();
-  $("show-worked").textContent = showWorked() ? "Hide worked" : `${worked} worked hidden`;
+  const cqs = everyone.filter((d) => !d.worked);
   $("log-problem").textContent = online ? state.log_problem : "";
   updateRows($("me"), me);
   updateRows($("cqs"), cqs);
@@ -310,7 +305,7 @@ function render() {
   $("me-section").hidden = !me.length;
   $("me-section").classList.toggle("first", online && !inContact());
   $("nobody").hidden = cqs.length > 0;
-  $("nobody").textContent = worked ? "Nobody new right now" : "Nobody right now";
+  $("nobody").textContent = everyone.length ? "Nobody new right now" : "Nobody right now";
   $("hint").textContent = cqs.length ? "\u00b7 green: answer now" : "";
 
   const layout = [me.map((d) => d.call), cqs.map((d) => d.call), stage, hunt && !answered, online && inContact(), online].join("|");
@@ -535,10 +530,6 @@ $("band").append(new Option("Band", ""), ...BANDS.map((band) => new Option(band,
 $("band").onchange = () => {
   if ($("band").value) act("band", $("band").value);
   $("band").value = "";
-};
-$("show-worked").onclick = () => {
-  localStorage.setItem("worked", showWorked() ? "hide" : "show");
-  if (state) render();
 };
 $("keep-after").onclick = () => act("hunt", state.status.dx_call);
 $("unhunt").onclick = () => act("unhunt");
