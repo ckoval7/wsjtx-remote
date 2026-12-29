@@ -53,7 +53,7 @@ async def busy():
     f.dec("CQ W1AW/9IN")
     await S(0.1)
     await st.act("answer", "W1AW/9IN")
-    f.tx = True
+    f.tx, f.msg = True, "W1AW/9IN K3CPK"
     f.status()
     await S(0.1)
     f.dec("K3CPK N8DBS R-09")
@@ -108,7 +108,7 @@ async def plain():
     assert r == "Calling K9GTA" and f.next == "Tx3"
     f.en = False
     f.status()
-    await S(0.1)
+    await S(0.7)
     r = await st.act("answer", "KF8CNK")
     assert r == "Calling KF8CNK" and f.next == "RR73"
     f.logwin = True

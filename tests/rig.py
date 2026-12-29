@@ -14,6 +14,7 @@ async def rig():
     f = fake.Fake(s.getsockname()[1])
     st = station.Station(s, lambda: f)
     st.LOG_GRACE = 0.6
+    st.TX_GAP = 0.6
     loop = asyncio.get_running_loop()
     helper.threading.Thread(
         target=helper.listen,

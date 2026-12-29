@@ -268,6 +268,80 @@ async def in_a_contact():
     assert f.dx == DX and f.en
 
 
+async def working(f, st):
+    """KB8U has answered us, and has just sent RR73 while the hunted station also signs off."""
+    f.dec("CQ KB8U EN71", ago=60)
+    await S(0.1)
+    await st.act("answer", "KB8U")
+    f.dec(f"{ME} KB8U +01", ago=30)
+    await S(0.1)
+    f.dec(f"W1AW {DX} RR73", ago=0)
+    f.dec(f"{ME} KB8U RR73", ago=0)
+    await S(0.6)
+    assert f.dx == "KB8U" and st.stage == "answered"
+
+
+async def last_73(clears):
+    """Calling the hunted station before our 73 has gone out would send that 73 to it instead."""
+    f, st = await hunting()
+    st.TX_GAP = station.Station.TX_GAP
+    await working(f, st)
+    n = replies(f)
+    # WSJT-X turns Enable Tx off as it starts the 73, a moment before it reports transmitting.
+    f.en, f.msg = False, f"KB8U {ME} 73"
+    f.status()
+    await S(0.5)
+    assert replies(f) == n and f.dx == "KB8U", "called the hunted station before our 73 began"
+    f.tx = True
+    f.status()
+    f.raw(12, fake.t("<call:4>KB8U <band:3>40m <mode:3>FT8 <EOR>"))
+    if clears:  # its "Clear DX call and grid after logging" setting
+        f.dx = ""
+        f.status()
+    await S(1)
+    f.dec(f"W1AW {DX} RR73", ago=0)
+    await S(1)
+    assert replies(f) == n, "called the hunted station during our 73"
+    f.tx = False
+    f.status()
+    f.dec(f"CQ {DX} JD15", ago=-30)
+    await S(4.5)
+    assert f.dx == DX and f.en and replies(f) == n + 1 and st.hunt.calling
+
+
+async def last_73_kept():
+    await last_73(False)
+
+
+async def last_73_cleared():
+    await last_73(True)
+
+
+async def slow_answer():
+    """Someone calls us, and we answer half a minute later. That is a contact too."""
+    f, st = await hunting()
+    f.dec(f"{ME} W9US EN52", ago=30)
+    await S(0.1)
+    st.heard["W9US"]["at"] -= 30
+    await st.act("answer", "W9US")
+    f.dec(f"W1AW {DX} RR73", ago=0)
+    await S(2.2)
+    assert f.dx == "W9US" and f.en and st.next_call == DX
+
+
+async def answered_as_it_frees():
+    """The station we were calling meanwhile answers in the same period, decoded a little later."""
+    f, st = await hunting()
+    f.dec("CQ KB8U EN71", ago=30)
+    await S(0.1)
+    await st.act("answer", "KB8U")
+    f.dec(f"W1AW {DX} RR73", ago=0)
+    await S(0.6)
+    f.dec(f"{ME} KB8U +01", ago=0)
+    await S(1.6)
+    assert f.dx == "KB8U" and f.en and st.next_call == DX
+
+
 async def while_calling_cq():
     f, st = await hunting()
     await calling(f, st)
@@ -284,7 +358,7 @@ async def while_calling_cq():
     assert f.en, "stopped a CQ because of the station it is after"
     n = replies(f)
     f.dec("W1AW VP8LP RR73", ago=-15)
-    await S(0.8)
+    await S(2.2)
     assert replies(f) == n + 1 and f.en
 
 
@@ -317,7 +391,8 @@ async def band_change():
 
 TESTS = (each_sign_off, holds_off, several_at_once, tries_others,
          tries_and_is_answered, tries_before_pounce, wsjtx_yields, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
-         stop_on_pc, watchdog, no_phone, faded, in_a_contact, while_calling_cq, give_up, band_change)
+         stop_on_pc, watchdog, no_phone, faded, in_a_contact, last_73_kept,
+         last_73_cleared, slow_answer, answered_as_it_frees, while_calling_cq, give_up, band_change)
 
 
 async def main():

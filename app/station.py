@@ -36,6 +36,7 @@ class Station:
     SCREEN_LIMIT = 15  # seconds to wait for a button press; the first one searches WSJT-X's window
     ABANDONED_AFTER = 22  # seconds without a phone before its transmission is stopped
     HUNT_STAYS = 600  # seconds without a phone before a hunt ends; it never calls meanwhile
+    TX_GAP = 3  # seconds WSJT-X can report Tx off in a contact, as it does just before its last 73
     PC_STOP = 1.5  # seconds Tx stays off, for no reason we know, before it counts as stopped on the PC
 
     def __init__(self, sock, make_screen):
@@ -60,6 +61,7 @@ class Station:
         self.hunt = None  # the hard-to-get station we are after, if any
         self.calling_cq = False  # WSJT-X can still name the last station while it calls CQ
         self.idle_since = 0.0
+        self.tx5_call = ""  # the station that the 73 in WSJT-X's Tx 5 box is for, as far as we know
         self.alert = None
         self.alerted = {}  # callsign -> when it last raised an alert
         self.logged = collections.deque(maxlen=20)
@@ -135,6 +137,8 @@ class Station:
                 self.end_hunt("the band or mode changed")
         if status["dx_call"] != old.get("dx_call"):
             self.start_qso(status["dx_call"])
+            if wsjtx.base_call(status["dx_call"]) != wsjtx.base_call(self.tx5_call):
+                self.tx5_call = status["dx_call"] or self.tx5_call
         message = status["tx_message"]
         started = status["transmitting"] and not old.get("transmitting")
         if status["transmitting"] and message and (started or message != old.get("tx_message")):
@@ -403,6 +407,32 @@ class Station:
         self.changed.set()
         return await self.stop_tx()
 
+    async def correct_73(self):
+        """Put the present station in WSJT-X's last 73.
+
+        WSJT-X writes a new 73 only when the base callsign changes. So after W1AW/7OR, a contact
+        with W1AW/5MS would end with a 73 to W1AW/7OR."""
+        call, mode = self.status.get("dx_call"), self.status.get("mode")
+        if not call or call == self.tx5_call or mode not in ("FT8", "FT4", "FST4"):
+            return
+        my_call = self.status["my_call"]
+        try:
+            old = await self.on_screen("read_tx5")
+        except Refused as error:
+            log.warning("Could not check the last 73: %s", error)
+        else:
+            to, sender = wsjtx.parse_message(old)
+            if old and not (old.endswith(" 73") and wsjtx.base_call(sender) == wsjtx.base_call(my_call)):
+                self.tx5_call = call  # the operator's own words, which name no station
+                return
+        if self.status.get("dx_call") != call:
+            return  # it moved on meanwhile, so look again
+        self.tx5_call = call
+        text = wsjtx.last_73(my_call, call)
+        log.info("Setting the last 73 to '%s'", text)
+        # False means only fill in the box. It doesn't choose the message or transmit.
+        self.send(wsjtx.FREE_TEXT, wsjtx.pack_text(text) + struct.pack(">?", False))
+
     async def stop_tx(self):
         # Never waits for another action, so Stop always goes out at once.
         self.halts += 1
@@ -410,6 +440,7 @@ class Station:
         self.send_halt()
         if not await self.wait_for(lambda s: not s["tx_enabled"] and not s["transmitting"], 4):
             raise Refused("WSJT-X still reports transmit on. Use Halt Tx on the PC")
+        self.idle_since = 1.0  # long ago, as a stopped contact has no 73 to wait for
         return "Transmit is off"
 
     async def enable_tx(self, halts):
@@ -462,14 +493,23 @@ class Station:
         if again:
             self.resent[call] = time.time()
             self.start_qso(call)
+        elif decode["to_me"] and self.stage in ("", "calling"):
+            self.on_reply(call, decode["message"])  # it called us, so this is a contact already
         # WSJT-X turns on Enable Tx itself for a CQ, but not for a station calling us.
         if not await self.wait_for(lambda s: s["tx_enabled"], 0.6):
             await self.enable_tx(halts)
         return f"Resending RR73 to {call}" if again else f"Calling {call}"
 
+    def in_contact(self):
+        """Is a contact under way? WSJT-X turns Enable Tx off, and may clear the DX call, before
+        its last 73 has gone out. Calling anyone then would send that 73 to them instead."""
+        if self.status.get("transmitting") and self.status["tx_message"].endswith(hunt.SIGN_OFFS):
+            return True
+        return bool(self.status) and self.stage in ("answered", "logged") and (
+            self.busy() or time.time() - self.idle_since < self.TX_GAP)
+
     def in_contact_with_other(self, call):
-        return (self.busy() and self.stage in ("answered", "logged")
-                and self.status["dx_call"] != call)
+        return self.in_contact() and self.status["dx_call"] != call
 
     def line_up(self, call):
         """Choose who to answer after this contact, or un-choose them on a second tap."""
@@ -480,7 +520,7 @@ class Station:
         if call not in self.heard:
             raise Refused(f"{call} is no longer calling")
         self.next_call = call
-        return f"{call} is next, after {self.status['dx_call']}"
+        return f"{call} is next, after {self.status['dx_call'] or 'this contact'}"
 
     async def answer_next(self):
         """Call the lined-up station once the current contact is over."""
@@ -489,7 +529,7 @@ class Station:
             return
         if call not in self.heard:
             self.next_call, self.notice = "", f"{call} is no longer free to answer"
-        elif self.phones and not self.busy() and not self.action_lock.locked():
+        elif self.phones and not self.busy() and not self.in_contact() and not self.action_lock.locked():
             # Let the finished contact reach the log before the DX call changes.
             if self.stage != "logged" and time.time() - self.idle_since < self.LOG_GRACE:
                 return
@@ -584,6 +624,8 @@ class Station:
                 self.next_call = target.call
                 self.changed.set()
             return
+        if self.busy() and not self.on_hunted() and time.time() - target.heard_at < target.ANSWERS:
+            return  # the station we are calling may have answered in this same period
         target.free_until, target.problem = 0.0, ""
         resumed = not target.calling
         try:
@@ -742,6 +784,10 @@ class Station:
     async def keep_going(self):
         while True:
             await asyncio.sleep(0.2)
+            try:
+                await self.correct_73()
+            except Refused as error:
+                log.warning("Could not correct the last 73: %s", error)
             await self.answer_next()
             await self.pounce()
 
