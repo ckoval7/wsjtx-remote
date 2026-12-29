@@ -24,7 +24,7 @@ class Screen:
     BANDS["70cm"] = "pb70"
     OFFSETS = {"tx": "TxFreqSpinBox", "rx": "RxFreqSpinBox"}
     HOLD = "cbHoldTxFreq"
-    WANTED = {"autoButton", "txb6", HOLD, *BANDS.values(), *OFFSETS.values()}
+    WANTED = {"autoButton", "txb6", "tx5", HOLD, *BANDS.values(), *OFFSETS.values()}
     deadline = float("inf")  # when whoever asked for a press stops waiting; set before each one
 
     def __init__(self):
@@ -91,6 +91,11 @@ class Screen:
 
     def select_cq(self):
         self.press("txb6", "Can't find the Tx 6 button. Is tab 1 showing in WSJT-X?")
+
+    def read_tx5(self):
+        """The message in the Tx 5 box, which is the last 73 of a contact."""
+        return self.use("tx5", "Can't find the Tx 5 message in WSJT-X",
+                        lambda control: control.GetPattern(VALUE_PATTERN).Value.strip().upper())
 
     def press_band(self, band):
         self.press(self.BANDS[band], f"No {band} button. Turn on View > Band Buttons in WSJT-X")

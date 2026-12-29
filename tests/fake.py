@@ -15,6 +15,7 @@ APP = str(pathlib.Path(__file__).resolve().parents[1] / "app")
 OUT = tempfile.mkdtemp()  # for screenshots
 sys.path.insert(0, APP)
 import wsjtx as W
+from screen import ScreenError
 
 t = W.pack_text
 
@@ -38,6 +39,8 @@ class Fake:
         s.watchdog = False
         s.now = None  # set it to keep the periods still, so a test can't straddle two
         s.prog = 0
+        s.tx5 = s.tx5_base = ""
+        s.locked = False  # Tx 5 can't be read on the screen
         s.next = ""
         s.logdx = ""
         s.cancelled = 0
@@ -89,10 +92,14 @@ class Fake:
                 to, c = W.parse_message(m)
                 s.reply(to, c, m)
                 s.dx = c
+                s.write_73()
                 s.status()
                 if to == "CQ":
                     s.en = True
                     s.status()
+            if k == 9:
+                s.tx5 = r.text()
+                assert not r.take("?"), "asked WSJT-X to send the text"
             if k == 8:
                 s.en = s.tx = False
                 s.status()
@@ -111,7 +118,24 @@ class Fake:
         else:
             s.next, s.prog = "Tx2", 2
 
+    def write_73(s):
+        # As genStdMsgs in mainwindow.cpp: only a new base callsign changes Tx 5.
+        base = W.base_call(s.dx)
+        if base != s.tx5_base:
+            s.tx5, s.tx5_base = W.last_73("K3CPK", s.dx), base
+
+    def answered_by(s, call):
+        # WSJT-X itself takes a reply from another station with the same base callsign.
+        s.dx = call
+        s.write_73()
+        s.status()
+
     # Screen side
+    def read_tx5(s):
+        if s.locked:
+            raise ScreenError("Can't find it")
+        return s.tx5
+
     def set_offset(s, w, h):
         s.off[w] = h
         s.status()

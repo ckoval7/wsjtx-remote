@@ -88,4 +88,6 @@ assert (
 )
 w[2:] = []
 assert x.close_log_window({"N8DBS"}) == ""
+x.controls = {"tx5": L("ComboBoxControl", "", "a.tx5", "W1AW/7OR <K3CPK> 73 ")}
+assert x.read_tx5() == "W1AW/7OR <K3CPK> 73"
 print("SCREEN OK")

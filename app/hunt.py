@@ -13,7 +13,7 @@ class Hunt:
     """What the chosen station has been doing. Station decides when to call it."""
 
     SETTLES = 0.6  # seconds for the rest of a period's decodes, as some stations send several at once
-
+    ANSWERS = 1.5  # seconds for the rest of a period's decodes, when we are calling someone else
     YIELDS = 2  # seconds in which WSJT-X may stop calling it, after a decode
 
     def __init__(self, call, mode):

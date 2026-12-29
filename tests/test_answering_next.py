@@ -144,7 +144,7 @@ async def rr73_next():
     await S(0.1)
     print(await st.act("answer", "3Y0J"))
     await finish(f, st)
-    await S(1.2)
+    await S(2)
     assert f.dx == "3Y0J" and f.en
 
 
