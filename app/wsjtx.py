@@ -8,7 +8,10 @@ import re
 import struct
 
 MAGIC = 0xADBCCBDA
-HEARTBEAT, STATUS, DECODE, CLEAR, REPLY, CLOSE, HALT_TX, LOGGED_ADIF = 0, 1, 2, 3, 4, 6, 8, 12
+HEARTBEAT, STATUS, DECODE, CLEAR, REPLY, CLOSE, HALT_TX, FREE_TEXT, LOGGED_ADIF = 0, 1, 2, 3, 4, 6, 8, 9, 12
+
+# A callsign that fits a normal FT8 message. Any other one is sent whole, or as a hash.
+STANDARD_CALL = re.compile(r"([A-Z]{0,2}|[A-Z]\d|\d[A-Z])\d[A-Z]{0,3}(/[RP])?")
 
 
 class Reader:
@@ -94,6 +97,23 @@ def parse_message(message):
     if len(words) > 1 and (is_callsign(words[0]) or words[0] == "...") and is_callsign(words[1]):
         return words[0], words[1]
     return (words[0] if words else ""), ""
+
+
+def base_call(call):
+    """The callsign without a prefix or suffix, by WSJT-X's rule: the longer part around the slash."""
+    left, slash, right = call.partition("/")
+    return right if slash and len(right) >= len(left) else left
+
+
+def last_73(my_call, call):
+    """The 73 that WSJT-X writes for a station in Tx 5. A non-standard callsign goes in full, and the
+    other one in brackets. If both are non-standard, WSJT-X uses their base callsigns."""
+    mine, theirs = (bool(STANDARD_CALL.fullmatch(c)) for c in (my_call, call))
+    if mine and theirs:
+        return f"{call} {my_call} 73"
+    if mine:
+        return f"{call} <{my_call}> 73"
+    return f"<{call}> {my_call} 73" if theirs else f"{base_call(call)} {base_call(my_call)} 73"
 
 
 def read_adif(text):

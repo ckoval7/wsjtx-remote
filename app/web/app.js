@@ -253,8 +253,11 @@ function showHuntStatus(hunt) {
   const age = Math.floor((Date.now() / 1000 + clockSkew - hunt.heard_at) / 10) * 10;
   const heard = !hunt.heard_at ? "Not heard yet"
     : `${hunt.snr > 0 ? "+" : ""}${hunt.snr} dB${age > 20 ? `, ${age} s ago` : ""}`;
+  // One thing at a time after the callsign, or the line is too long for a phone.
+  const trying = age > 20 ? ` \u00b7 ${age} s ago` : hunt.tries > 1 ? ", no answer" : ` \u00b7 ${heard}`;
   $("hunt-status").textContent = hunt.problem
-    || (hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
+    || (hunt.trying ? `It's calling ${hunt.trying}${trying}`
+      : hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
 }
 
 function render() {

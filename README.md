@@ -59,8 +59,8 @@ only works for addresses on home networks.
 ## Pounce
 
 Some stations are always busy with someone else. Tap **Pounce** beside one, or type its callsign. The app follows its
-contacts and calls it as soon as it sends CQ, 73, RR73 or RRR. While it works someone else, your
-transmitter stays off.
+contacts and calls it as soon as it sends CQ, 73, RR73 or RRR. It also calls when the station is itself calling
+others and has had no answer twice in a row. While it works someone else, your transmitter stays off.
 
 **One tap can lead to many transmissions.** The app keeps trying without asking again until you work the
 station, tap Give up or Stop Tx, or change band or mode. Stay near the radio while it is on. It never starts a call

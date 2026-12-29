@@ -1,3 +1,3 @@
 # SPDX-FileCopyrightText: 2026 Corey Koval
 # SPDX-License-Identifier: MIT
-VERSION = "0.1.0"
+VERSION = "0.2.0"
