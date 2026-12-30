@@ -16,6 +16,8 @@ class Hunt:
     ANSWERS = 1.5  # seconds for the rest of a period's decodes, when we are calling someone else
     YIELDS = 2  # seconds in which WSJT-X may stop calling it, after a decode
 
+    MOVED = 25  # Hz, half the width of an FT8 signal
+
     def __init__(self, call, mode):
         self.call = call
         self.period = wsjtx.period_seconds(mode)
@@ -29,6 +31,8 @@ class Hunt:
         self.tries = 0  # how many periods in a row it has called without an answer
         self.free_until = 0.0
         self.parity = self.called_parity = None  # whether it sends in even or odd periods
+        self.offsets = []  # the audio frequencies it used in that period; some stations use several
+        self.called_offset = None  # where it was when WSJT-X was last told to call it
         self.sent_elsewhere = False  # its last message was to someone else
         self.calling = False  # WSJT-X was calling it when last looked at
         self.off_since = 0.0
@@ -44,6 +48,8 @@ class Hunt:
         self.heard, self.heard_at, self.snr = True, now, decode["snr"]
         if decode["time_ms"] != self.slot:
             self.slot, self.working, self.free_until = decode["time_ms"], "", 0.0
+            self.offsets = []
+        self.offsets.append(decode["offset"])
         self.sent_elsewhere = not to_me and to != "CQ"
         self.parity = round(decode["time_ms"] / 1000 / self.period) % 2
         if to_me:
@@ -73,6 +79,14 @@ class Hunt:
         That comes just after the decode, so stay ready for it that long."""
         soon = self.heard_at + self.YIELDS if self.sent_elsewhere else 0.0
         self.free_until = min(self.free_until, soon)
+
+    def has_moved(self):
+        """Has it gone to another audio frequency since we began calling it?"""
+        return bool(self.offsets) and self.called_offset is not None and all(
+            abs(offset - self.called_offset) > self.MOVED for offset in self.offsets)
+
+    def called(self):
+        self.called_parity, self.called_offset = self.parity, self.offsets[-1]
 
     def is_free(self):
         return time.time() < self.free_until

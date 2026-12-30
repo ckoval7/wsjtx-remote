@@ -182,6 +182,60 @@ async def moved_period():
     assert replies(f) == 2 and f.en
 
 
+async def moved_frequency():
+    """It calls CQ somewhere else on the waterfall, as W1AW/7ID did on 2026-12-30."""
+    f, st = await hunting()
+    await calling(f, st)
+    f.dec(f"CQ {DX} JD15", ago=-15, at=910)  # only drifting
+    await S(0.6)
+    assert replies(f) == 1
+    f.dec(f"CQ {DX} JD15", ago=-45, at=1600)
+    await S(0.6)
+    assert replies(f) == 2 and f.en and f.off == {"tx": 1600, "rx": 1600}
+    f.tx = True
+    f.status()
+    f.dec(f"CQ {DX} JD15", ago=-75, at=1100)
+    await S(0.6)
+    assert replies(f) == 2, "moved our signal while it was on the air"
+    f.tx = False
+    f.status()
+    await S(0.6)
+    assert replies(f) == 3 and f.off["tx"] == 1100 and st.hunt.calling
+    f.hold = True
+    f.dec(f"CQ {DX} JD15", ago=-105, at=2000)
+    await S(0.6)
+    assert f.off == {"tx": 1100, "rx": 2000} and f.en, "Hold Tx Freq was on"
+    f.dec(f"{ME} {DX} +02", ago=-135, at=700)  # it answers from yet another place
+    await S(0.6)
+    assert replies(f) == 4 and f.en and st.stage == "answered"
+
+
+async def moved_after_tap():
+    """The operator was already calling it in WSJT-X, and then tapped Pounce."""
+    f, st = await rig()
+    f.dx, f.en, f.off = DX, True, {"tx": 1655, "rx": 1655}
+    f.status()
+    f.dec(f"CQ {DX} JD15", at=1655)
+    await S(0.1)
+    await st.act("hunt", DX)
+    await S(0.6)
+    assert replies(f) == 0
+    f.dec(f"CQ {DX} JD15", ago=-15, at=1151)
+    await S(0.6)
+    assert replies(f) == 1 and f.en and f.off["tx"] == 1151
+
+
+async def several_places():
+    """A station that sends several signals at once hasn't moved."""
+    f, st = await hunting()
+    await calling(f, st)
+    for ago in (-15, -45):
+        f.dec(f"CQ {DX} JD15", ago=ago, at=900)
+        f.dec(f"CQ {DX} JD15", ago=ago, at=1300)
+        await S(0.6)
+    assert replies(f) == 1
+
+
 async def stop():
     f, st = await hunting()
     await calling(f, st)
@@ -390,7 +444,8 @@ async def band_change():
 
 
 TESTS = (each_sign_off, holds_off, several_at_once, tries_others,
-         tries_and_is_answered, tries_before_pounce, wsjtx_yields, answers_late, answers_us, moved_period, stop, stop_while_pouncing,
+         tries_and_is_answered, tries_before_pounce, wsjtx_yields, answers_late, answers_us, moved_period,
+         moved_frequency, moved_after_tap, several_places, stop, stop_while_pouncing,
          stop_on_pc, watchdog, no_phone, faded, in_a_contact, last_73_kept,
          last_73_cleared, slow_answer, answered_as_it_frees, while_calling_cq, give_up, band_change)
 
