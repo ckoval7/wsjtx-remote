@@ -595,6 +595,7 @@ class Station:
                 target.calling, target.off_since = True, 0.0
                 if target.called_parity is None:
                     target.called_parity = target.parity
+                    target.called_offset = self.status["rx_offset"]  # WSJT-X set it to the station's
                 self.changed.set()
             why = target.why_hold(self.stage == "answered")
             if why:
@@ -604,9 +605,16 @@ class Station:
                 self.send_halt()
                 await self.wait_for(lambda _: not self.busy(), 4)
                 return
-            if not target.is_free() or self.stage == "answered" or target.parity == target.called_parity:
+            moved = target.has_moved()
+            if not target.is_free() or self.stage == "answered" or (
+                    target.parity == target.called_parity and not moved):
                 target.leave_it()
                 return
+            if moved:
+                if self.status["transmitting"]:
+                    return  # replying now would shift our signal midway
+                # A new reply takes Rx along, and Tx too unless Hold Tx Freq is on.
+                log.info("%s moved from %d to %d Hz", target.call, target.called_offset, target.offsets[-1])
         elif target.calling:
             # Tx went off, or moved to someone else, and we didn't ask for it.
             now = time.time()
@@ -630,7 +638,7 @@ class Station:
         resumed = not target.calling
         try:
             log.info("Pouncing: %s", await self.act("answer", target.call))
-            target.called_parity = target.parity
+            target.called()
             if resumed and self.hunt is target and self.stage != "answered":
                 self.raise_alert("pounce", target.call)
         except Refused as error:

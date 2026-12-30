@@ -87,11 +87,16 @@ class Fake:
             if k == 4 and s.stubborn:
                 continue
             if k == 4:
-                r.take("I"), r.take("i"), r.take("d"), r.take("I"), r.text()
+                r.take("I"), r.take("i"), r.take("d")
+                at = r.take("I")
+                r.text()
                 m = r.text()
                 to, c = W.parse_message(m)
                 s.reply(to, c, m)
                 s.dx = c
+                s.off["rx"] = at
+                if to != "K3CPK" and not s.hold:
+                    s.off["tx"] = at
                 s.write_73()
                 s.status()
                 if to == "CQ":
