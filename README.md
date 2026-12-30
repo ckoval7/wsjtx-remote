@@ -62,6 +62,8 @@ Some stations are always busy with someone else. Tap **Pounce** beside one, or t
 contacts and calls it as soon as it sends CQ, 73, RR73 or RRR. It also calls when the station is itself calling
 others and has had no answer twice in a row. While it works someone else, your transmitter stays off.
 
+If the station moves to another spot on the waterfall, Rx follows it. Tx follows too, unless Hold Tx Freq is on.
+
 **One tap can lead to many transmissions.** The app keeps trying without asking again until you work the
 station, tap Give up or Stop Tx, or change band or mode. Stay near the radio while it is on. It never starts a call
 without a phone connected, and it ends after ten minutes without one.
