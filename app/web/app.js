@@ -155,18 +155,22 @@ function showResult(text, ok) {
 const describe = (station) => station.message
   + (station.worked && !station.missed_rr73 ? " \u00b7 worked before" : "");
 
+// Ages count in steps of 10 s in FT8 and 5 s in FT4, and show once over two steps.
+const ageStep = () => (state.period < 15 ? 5 : 10);
+
 function invite(station) {
   if (state.next === station.call) return "Next \u2713 Tap to cancel";
   if (!station.to_me) return "";
   const age = Math.round(Date.now() / 1000 + clockSkew - station.at);
   return (station.missed_rr73 ? "Tap to resend RR73" : "Tap to answer") + (inContact() ? " next" : "")
-    + (age > 20 ? ` \u00b7 ${Math.floor(age / 10) * 10} s ago` : "");
+    + (age > 2 * ageStep() ? ` \u00b7 ${Math.floor(age / ageStep()) * ageStep()} s ago` : "");
 }
 
 // Stations transmit in alternate periods. You answer in the one after theirs.
 function isOurTurn(station, margin = 0) {
   const now = (Date.now() / 1000 + clockSkew + margin) % 86400;
-  const periods = Math.floor(now / state.period) - Math.floor(station.time_ms / 1000 / state.period);
+  // WSJT-X drops the half second from FT4 times, so 7.5 s arrives as 7 s.
+  const periods = Math.floor(now / state.period) - Math.round(station.time_ms / 1000 / state.period);
   return Math.abs(periods) % 2 === 1;
 }
 
@@ -250,11 +254,12 @@ function showHunt(hunt) {
 }
 
 function showHuntStatus(hunt) {
-  const age = Math.floor((Date.now() / 1000 + clockSkew - hunt.heard_at) / 10) * 10;
+  const age = Math.floor((Date.now() / 1000 + clockSkew - hunt.heard_at) / ageStep()) * ageStep();
+  const old = age > 2 * ageStep();
   const heard = !hunt.heard_at ? "Not heard yet"
-    : `${hunt.snr > 0 ? "+" : ""}${hunt.snr} dB${age > 20 ? `, ${age} s ago` : ""}`;
+    : `${hunt.snr > 0 ? "+" : ""}${hunt.snr} dB${old ? `, ${age} s ago` : ""}`;
   // One thing at a time after the callsign, or the line is too long for a phone.
-  const trying = age > 20 ? ` \u00b7 ${age} s ago` : hunt.tries > 1 ? ", no answer" : ` \u00b7 ${heard}`;
+  const trying = old ? ` \u00b7 ${age} s ago` : hunt.tries > 1 ? ", no answer" : ` \u00b7 ${heard}`;
   $("hunt-status").textContent = hunt.problem
     || (hunt.trying ? `It's calling ${hunt.trying}${trying}`
       : hunt.working ? `Working ${hunt.working} \u00b7 ${heard}` : heard);
