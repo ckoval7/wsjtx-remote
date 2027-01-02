@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import hunt
 import places
+import settings
 import spectrum
 import worked
 import wsjtx
@@ -47,6 +48,7 @@ class Station:
         self.screen_thread = ThreadPoolExecutor(max_workers=1)
         self.action_lock = asyncio.Lock()
         self.addr, self.client_id, self.schema, self.last_seen = None, "", 2, 0.0
+        self.ignored = set()  # names of other programs that have been mentioned in the log
         self.status = {}
         self.heard = {}  # callsign -> latest decode that is a CQ or calls us
         self.latest = {}  # callsign -> (decode, who it was sent to, when, unanswered calls)
@@ -95,6 +97,12 @@ class Station:
     def on_message(self, r, schema, kind, client_id, addr):
         if self.addr is None:
             if kind not in (wsjtx.HEARTBEAT, wsjtx.STATUS):
+                return
+            if not settings.is_wsjtx(client_id):
+                # Programs such as Nexus send the same reports under their own name.
+                if client_id not in self.ignored and len(self.ignored) < 20:
+                    self.ignored.add(client_id)
+                    log.info("Ignoring %r, which is not WSJT-X", client_id, extra=SHOW)
                 return
             self.client_id = client_id
             log.info("Connected to %s", client_id, extra=SHOW)
@@ -155,8 +163,12 @@ class Station:
                     self.heard.pop(status["dx_call"], None)
             if status["dx_call"] in self.resent and message.endswith((" RR73", " RRR")):
                 self.stage = "logged"  # it already is, so this ends the contact
-        if self.stage == "logged" and status["tx_enabled"] and not old.get("tx_enabled"):
-            # Tx came back on after a contact, so something new is starting.
+            elif self.stage in ("", "calling") and message.endswith(hunt.SIGN_OFFS):
+                self.on_late_73(status["dx_call"])
+        if (self.stage == "logged" and status["tx_enabled"] and not old.get("tx_enabled")
+                and not self.signed_off(status["dx_call"])):
+            # Tx came back on after a contact, so something new is starting. But a station that
+            # repeats its RR73 has missed our 73, and only gets that again.
             self.start_qso("")
             self.next_call = ""
         if status["tx_enabled"] and self.stage == "":
@@ -183,6 +195,21 @@ class Station:
         if heard and heard["to_me"] and time.time() - heard["at"] < 20:
             self.on_reply(call, heard["message"])
 
+    def signed_off(self, call):
+        """Return the RR73 or RRR a station has just sent us, or "" if that wasn't its last message."""
+        decode, to, at, _ = self.latest.get(call, (None, "", 0, 0))
+        recent = time.time() - at < 2.5 * wsjtx.period_seconds(self.status.get("mode"))
+        ours = decode and recent and to == self.status["my_call"]
+        return decode["message"] if ours and decode["message"].endswith((" RR73", " RRR")) else ""
+
+    def on_late_73(self, call):
+        """A 73 ends a contact, so the station has answered us, even if its card was cleared."""
+        self.stage = "logged" if self.just_logged(call) else "answered"
+        message = self.signed_off(call)
+        if message and all(line["sent"] for line in self.qso):
+            last = self.qso.pop()
+            self.qso.extend(({"sent": False, "text": message, "at": self.latest[call][2]}, last))
+
     def on_reply(self, call, message):
         self.qso.append({"sent": False, "text": message, "at": time.time()})
         self.qso_at = time.time()
@@ -205,8 +232,10 @@ class Station:
     def missed_rr73(self, call, decode):
         """Is a station we have just logged still sending its R-report?"""
         report = REPORT.search(decode["message"])
-        if not (decode["to_me"] and report and report[1]):
-            return False
+        return bool(decode["to_me"] and report and report[1]) and self.just_logged(call)
+
+    def just_logged(self, call):
+        """Did we log this station on this band and mode a short while ago?"""
         band, mode = worked.band_of(self.status.get("freq", 0)), self.status.get("mode")
         return any(q["call"] == call and q["band"].upper() == band and q["mode"] == mode
                    and time.time() - q["at"] < self.REPEAT_WITHIN for q in self.logged)
