@@ -28,6 +28,7 @@ class Fake:
         s.off = {"tx": 1500, "rx": 1500}
         s.hold = False
         s.freq = 7074000
+        s.mode = "FT8"
         s.dx = ""
         s.en = s.tx = False
         s.msg = ""
@@ -57,10 +58,10 @@ class Fake:
         s.raw(
             1,
             struct.pack(">Q", s.freq)
-            + t("FT8")
+            + t(s.mode)
             + t(s.dx)
             + t("-10")
-            + t("FT8")
+            + t(s.mode)
             + struct.pack(">???II", s.en, s.tx, False, s.off["rx"], s.off["tx"])
             + t("K3CPK")
             + t("FM19")
@@ -74,7 +75,9 @@ class Fake:
         )
 
     def dec(s, m, snr=-5, ago=15, at=900):
-        ms = int((((s.now or time.time()) // 15 * 15 - ago) % 86400) * 1000)
+        period = W.period_seconds(s.mode)
+        # Like WSJT-X, in whole seconds.
+        ms = int(((s.now or time.time()) // period * period - ago) % 86400) * 1000
         s.raw(2, b"\1" + struct.pack(">IidI", ms, snr, 0.3, at) + t("~") + t(m) + b"\0\0")
 
     def rx(s):

@@ -32,7 +32,7 @@ class Station:
     SNR_WOBBLE = 5  # dB a listed station may change before it is re-sorted
     CARD_STAYS = 60  # seconds a finished contact stays on show
     REPEAT_WITHIN = 900  # seconds after logging in which a repeated R-report is the same contact
-    CALLER_STAYS = 70  # seconds a station that called us stays listed
+    CALLER_STAYS = 4.7  # periods a station that called us stays listed
     LOG_GRACE = 6  # seconds to let the log finish before calling the next station
     SCREEN_LIMIT = 15  # seconds to wait for a button press; the first one searches WSJT-X's window
     ABANDONED_AFTER = 22  # seconds without a phone before its transmission is stopped
@@ -192,7 +192,8 @@ class Station:
         self.qso.clear()
         self.notice, self.stage = "", ""
         heard = self.heard.get(call)
-        if heard and heard["to_me"] and time.time() - heard["at"] < 20:
+        recent = 1.3 * wsjtx.period_seconds(self.status.get("mode"))
+        if heard and heard["to_me"] and time.time() - heard["at"] < recent:
             self.on_reply(call, heard["message"])
 
     def signed_off(self, call):
@@ -326,7 +327,7 @@ class Station:
                 self.changed.set()
         # A station that keeps calling is heard every second period.
         for call in [call for call, d in self.heard.items()
-                     if now - d["at"] > (self.CALLER_STAYS if d["to_me"] else 2.5 * period)]:
+                     if now - d["at"] > (self.CALLER_STAYS if d["to_me"] else 2.5) * period]:
             del self.heard[call]
         self.latest = {call: d for call, d in self.latest.items() if now - d[2] < 5 * period}
         self.signals = {f: at for f, at in self.signals.items() if now - at < 2.5 * period}
