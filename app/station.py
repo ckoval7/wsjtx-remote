@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import hunt
 import places
+import settings
 import spectrum
 import worked
 import wsjtx
@@ -47,6 +48,7 @@ class Station:
         self.screen_thread = ThreadPoolExecutor(max_workers=1)
         self.action_lock = asyncio.Lock()
         self.addr, self.client_id, self.schema, self.last_seen = None, "", 2, 0.0
+        self.ignored = set()  # names of other programs that have been mentioned in the log
         self.status = {}
         self.heard = {}  # callsign -> latest decode that is a CQ or calls us
         self.latest = {}  # callsign -> (decode, who it was sent to, when, unanswered calls)
@@ -95,6 +97,12 @@ class Station:
     def on_message(self, r, schema, kind, client_id, addr):
         if self.addr is None:
             if kind not in (wsjtx.HEARTBEAT, wsjtx.STATUS):
+                return
+            if not settings.is_wsjtx(client_id):
+                # Programs such as Nexus send the same reports under their own name.
+                if client_id not in self.ignored and len(self.ignored) < 20:
+                    self.ignored.add(client_id)
+                    log.info("Ignoring %r, which is not WSJT-X", client_id, extra=SHOW)
                 return
             self.client_id = client_id
             log.info("Connected to %s", client_id, extra=SHOW)
